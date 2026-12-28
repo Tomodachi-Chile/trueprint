@@ -1,0 +1,505 @@
+import "./styles.css";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { open } from "@tauri-apps/plugin-dialog";
+import type {
+  IccProfileInfo,
+  ImageInfoDto,
+  PreviewRequest,
+  PrinterCapabilities,
+  PrinterInfo,
+  PrintJobSettings,
+  PrintResult,
+  RenderingIntentOption,
+} from "./types";
+
+// State
+let currentImage: ImageInfoDto | null = null;
+let currentCaps: PrinterCapabilities | null = null;
+let iccProfiles: IccProfileInfo[] = [];
+let previewRequestSeq = 0;
+
+// DOM Elements
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+const dropZone = $<HTMLElement>("drop-zone");
+const emptyState = $<HTMLDivElement>("empty-state");
+const paperWrapper = $<HTMLDivElement>("paper-wrapper");
+const paperSheet = $<HTMLDivElement>("paper-sheet");
+const printableBox = $<HTMLDivElement>("printable-box");
+const marginGuide = $<HTMLDivElement>("margin-guide");
+const previewImg = $<HTMLImageElement>("preview-img");
+const paperMeta = $<HTMLDivElement>("paper-meta");
+const embeddedIccBadge = $<HTMLSpanElement>("embedded-icc-badge");
+const fileDims = $<HTMLDivElement>("file-dims");
+
+const btnOpenImage = $<HTMLButtonElement>("btn-open-image");
+const btnOpenEmpty = $<HTMLButtonElement>("btn-open-empty");
+const btnRefreshPrinters = $<HTMLButtonElement>("btn-refresh-printers");
+const btnDriverProps = $<HTMLButtonElement>("btn-driver-props");
+const btnLoadIcc = $<HTMLButtonElement>("btn-load-icc");
+const btnPrint = $<HTMLButtonElement>("btn-print");
+
+const selPrinter = $<HTMLSelectElement>("sel-printer");
+const inpCopies = $<HTMLInputElement>("inp-copies");
+const selPaperSize = $<HTMLSelectElement>("sel-paper-size");
+const selMediaType = $<HTMLSelectElement>("sel-media-type");
+const selOrientation = $<HTMLSelectElement>("sel-orientation");
+const selScaleMode = $<HTMLSelectElement>("sel-scale-mode");
+const chkBorderless = $<HTMLInputElement>("chk-borderless");
+const inpMargin = $<HTMLInputElement>("inp-margin");
+const marginValLabel = $<HTMLSpanElement>("margin-val-label");
+const marginField = $<HTMLLabelElement>("margin-field");
+
+const chkColorManaged = $<HTMLInputElement>("chk-color-managed");
+const iccControls = $<HTMLDivElement>("icc-controls");
+const selSourceProfile = $<HTMLSelectElement>("sel-source-profile");
+const selTargetIcc = $<HTMLSelectElement>("sel-target-icc");
+const selIntent = $<HTMLSelectElement>("sel-intent");
+const chkBpc = $<HTMLInputElement>("chk-bpc");
+
+const chkSoftProof = $<HTMLInputElement>("chk-soft-proof");
+const chkGamutWarning = $<HTMLInputElement>("chk-gamut-warning");
+const gamutChip = $<HTMLLabelElement>("gamut-chip");
+const chkContextMenu = $<HTMLInputElement>("chk-context-menu");
+const statusBanner = $<HTMLDivElement>("status-banner");
+
+function showStatus(msg: string, kind: "info" | "success" | "error") {
+  statusBanner.textContent = msg;
+  statusBanner.className = `status-banner ${kind}`;
+}
+
+function clearStatus() {
+  statusBanner.className = "status-banner hidden";
+}
+
+function getSelectedPaperDimensionsMm(): { w: number; h: number; label: string } {
+  const selectedId = Number(selPaperSize.value);
+  const found = currentCaps?.paperSizes.find((p) => p.id === selectedId);
+  let w = found?.widthMm ?? currentCaps?.physicalWidthMm ?? 210;
+  let h = found?.heightMm ?? currentCaps?.physicalHeightMm ?? 297;
+  const label = found?.name ?? "A4";
+
+  const orient = selOrientation.value;
+  const wantLandscape =
+    orient === "landscape" ||
+    (orient === "auto" && currentImage !== null && currentImage.width > currentImage.height);
+
+  if (wantLandscape && w < h) {
+    [w, h] = [h, w];
+  } else if (!wantLandscape && w > h) {
+    [w, h] = [h, w];
+  }
+
+  return { w, h, label };
+}
+
+function updatePaperLayoutPreview() {
+  if (!currentImage) return;
+
+  const { w: paperW, h: paperH, label } = getSelectedPaperDimensionsMm();
+  const viewport = document.querySelector(".canvas-viewport") as HTMLElement;
+  const maxW = Math.max(240, viewport.clientWidth - 64);
+  const maxH = Math.max(240, viewport.clientHeight - 86);
+
+  const scale = Math.min(maxW / paperW, maxH / paperH);
+  const sheetW = Math.round(paperW * scale);
+  const sheetH = Math.round(paperH * scale);
+
+  paperSheet.style.width = `${sheetW}px`;
+  paperSheet.style.height = `${sheetH}px`;
+
+  const borderless = chkBorderless.checked;
+  const marginMm = borderless ? 0 : Number(inpMargin.value);
+  const marginPx = Math.round(marginMm * scale);
+
+  const boxW = Math.max(10, sheetW - marginPx * 2);
+  const boxH = Math.max(10, sheetH - marginPx * 2);
+
+  printableBox.style.left = `${marginPx}px`;
+  printableBox.style.top = `${marginPx}px`;
+  printableBox.style.width = `${boxW}px`;
+  printableBox.style.height = `${boxH}px`;
+
+  if (borderless || marginPx === 0) {
+    marginGuide.classList.add("hidden");
+  } else {
+    marginGuide.classList.remove("hidden");
+    marginGuide.style.left = `${marginPx}px`;
+    marginGuide.style.top = `${marginPx}px`;
+    marginGuide.style.width = `${boxW}px`;
+    marginGuide.style.height = `${boxH}px`;
+  }
+
+  // Image sizing inside printableBox
+  const scaleMode = selScaleMode.value;
+  if (scaleMode === "fill") {
+    previewImg.style.width = "100%";
+    previewImg.style.height = "100%";
+    previewImg.style.objectFit = "cover";
+  } else if (scaleMode === "actual") {
+    const imgPhysWmm = (currentImage.width / 300) * 25.4;
+    const imgPhysHmm = (currentImage.height / 300) * 25.4;
+    const targetW = Math.min(boxW, Math.round(imgPhysWmm * scale));
+    const targetH = Math.min(boxH, Math.round(imgPhysHmm * scale));
+    previewImg.style.width = `${targetW}px`;
+    previewImg.style.height = `${targetH}px`;
+    previewImg.style.objectFit = "contain";
+  } else {
+    previewImg.style.width = "100%";
+    previewImg.style.height = "100%";
+    previewImg.style.objectFit = "contain";
+  }
+
+  const modeTag = borderless ? "Sin bordes" : `Margen ${marginMm} mm`;
+  paperMeta.textContent = `${label} · ${Math.round(paperW)} × ${Math.round(paperH)} mm · ${modeTag}`;
+}
+
+async function refreshColorPreview() {
+  if (!currentImage) return;
+  const seq = ++previewRequestSeq;
+
+  const targetIcc = selTargetIcc.value || null;
+  const req: PreviewRequest = {
+    sourceProfileOverride: selSourceProfile.value,
+    targetIccPath: targetIcc,
+    renderingIntent: selIntent.value as RenderingIntentOption,
+    blackPointCompensation: chkBpc.checked,
+    softProof: chkSoftProof.checked && chkColorManaged.checked,
+    gamutWarning: chkGamutWarning.checked && chkSoftProof.checked && chkColorManaged.checked,
+  };
+
+  try {
+    const dataUrl = await invoke<string>("render_preview", { req });
+    if (seq === previewRequestSeq) {
+      previewImg.src = dataUrl;
+      updatePaperLayoutPreview();
+    }
+  } catch (err) {
+    showStatus(String(err), "error");
+  }
+}
+
+async function loadImagePath(path: string) {
+  clearStatus();
+  try {
+    const info = await invoke<ImageInfoDto>("load_image", { path });
+    currentImage = info;
+
+    emptyState.classList.add("hidden");
+    paperWrapper.classList.remove("hidden");
+    btnPrint.disabled = selPrinter.options.length === 0;
+
+    if (info.hasEmbeddedIcc) {
+      embeddedIccBadge.textContent = `ICC: ${info.embeddedIccName ?? "Incrustado"}`;
+      embeddedIccBadge.classList.add("has-icc");
+    } else {
+      embeddedIccBadge.textContent = "Sin perfil ICC (asumiendo sRGB)";
+      embeddedIccBadge.classList.remove("has-icc");
+    }
+
+    const cmW = ((info.width / 300) * 2.54).toFixed(1);
+    const cmH = ((info.height / 300) * 2.54).toFixed(1);
+    fileDims.textContent = `${info.fileName} · ${info.width}×${info.height} px (${cmW}×${cmH} cm @ 300 DPI)`;
+
+    await refreshColorPreview();
+  } catch (err) {
+    showStatus(`No se pudo cargar la imagen: ${err}`, "error");
+  }
+}
+
+function populateIccSelect(profiles: IccProfileInfo[], keepValue?: string) {
+  iccProfiles = profiles;
+  selTargetIcc.innerHTML = "";
+
+  const defaultOpt = document.createElement("option");
+  defaultOpt.value = "";
+  defaultOpt.textContent = "sRGB estándar (sin perfil de papel específico)";
+  selTargetIcc.appendChild(defaultOpt);
+
+  for (const p of profiles) {
+    const opt = document.createElement("option");
+    opt.value = p.path;
+    const prefix = p.printerAssociated ? "★ " : "";
+    opt.textContent = `${prefix}${p.name} [${p.colorSpace}]`;
+    selTargetIcc.appendChild(opt);
+  }
+
+  if (keepValue && profiles.some((p) => p.path === keepValue)) {
+    selTargetIcc.value = keepValue;
+  } else {
+    // Auto-select first printer-associated RGB profile if available
+    const assocRgb = profiles.find((p) => p.printerAssociated && p.colorSpace === "RGB");
+    if (assocRgb) {
+      selTargetIcc.value = assocRgb.path;
+    }
+  }
+}
+
+async function loadPrinterCapabilities(printerName: string) {
+  try {
+    const caps = await invoke<PrinterCapabilities>("get_printer_capabilities", { printerName });
+    currentCaps = caps;
+
+    // Paper sizes
+    selPaperSize.innerHTML = "";
+    if (caps.paperSizes.length === 0) {
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.textContent = "Tamaño por defecto del driver";
+      selPaperSize.appendChild(opt);
+    } else {
+      for (const ps of caps.paperSizes) {
+        const opt = document.createElement("option");
+        opt.value = String(ps.id);
+        opt.textContent = `${ps.name} (${Math.round(ps.widthMm)}×${Math.round(ps.heightMm)} mm)`;
+        selPaperSize.appendChild(opt);
+      }
+      // Prefer A4 or Letter if present
+      const preferred =
+        caps.paperSizes.find((p) => p.id === 9 || p.name.toUpperCase().includes("A4")) ??
+        caps.paperSizes.find((p) => p.id === 1 || p.name.toUpperCase().includes("LETTER"));
+      if (preferred) {
+        selPaperSize.value = String(preferred.id);
+      }
+    }
+
+    // Media types
+    selMediaType.innerHTML = "";
+    const autoMedia = document.createElement("option");
+    autoMedia.value = "";
+    autoMedia.textContent = "Según preferencias del driver";
+    selMediaType.appendChild(autoMedia);
+
+    for (const mt of caps.mediaTypes) {
+      const opt = document.createElement("option");
+      opt.value = String(mt.id);
+      opt.textContent = mt.name;
+      selMediaType.appendChild(opt);
+    }
+
+    // Default margin
+    const defMargin = Math.min(30, Math.max(0, Math.round(caps.defaultMarginMm)));
+    inpMargin.value = String(defMargin);
+    marginValLabel.textContent = `${defMargin} mm`;
+
+    // ICC profiles associated with this printer
+    const profiles = await invoke<IccProfileInfo[]>("list_icc_profiles", {
+      associatedPaths: caps.associatedIccProfiles,
+    });
+    populateIccSelect(profiles);
+
+    updatePaperLayoutPreview();
+    if (currentImage) {
+      await refreshColorPreview();
+    }
+  } catch (err) {
+    showStatus(`Error leyendo capacidades de la impresora: ${err}`, "error");
+  }
+}
+
+async function loadPrinters() {
+  try {
+    const printers = await invoke<PrinterInfo[]>("list_printers");
+    selPrinter.innerHTML = "";
+
+    if (printers.length === 0) {
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.textContent = "No se detectaron impresoras";
+      selPrinter.appendChild(opt);
+      btnPrint.disabled = true;
+      return;
+    }
+
+    for (const pr of printers) {
+      const opt = document.createElement("option");
+      opt.value = pr.name;
+      opt.textContent = pr.isDefault ? `${pr.name} (Predeterminada)` : pr.name;
+      selPrinter.appendChild(opt);
+    }
+
+    btnPrint.disabled = !currentImage;
+    await loadPrinterCapabilities(printers[0].name);
+  } catch (err) {
+    showStatus(`Error al listar impresoras: ${err}`, "error");
+  }
+}
+
+async function pickImageFile() {
+  const selected = await open({
+    multiple: false,
+    filters: [
+      {
+        name: "Ilustraciones e imágenes",
+        extensions: ["png", "jpg", "jpeg", "tif", "tiff", "webp", "bmp"],
+      },
+    ],
+  });
+  if (typeof selected === "string") {
+    await loadImagePath(selected);
+  }
+}
+
+async function pickCustomIccFile() {
+  const selected = await open({
+    multiple: false,
+    filters: [{ name: "Perfiles de color ICC / ICM", extensions: ["icc", "icm"] }],
+  });
+  if (typeof selected === "string") {
+    try {
+      const info = await invoke<IccProfileInfo>("inspect_custom_icc", { path: selected });
+      const updated = [info, ...iccProfiles.filter((p) => p.path !== info.path)];
+      populateIccSelect(updated, info.path);
+      showStatus(`Perfil cargado: ${info.name} [${info.colorSpace}]`, "info");
+      await refreshColorPreview();
+    } catch (err) {
+      showStatus(String(err), "error");
+    }
+  }
+}
+
+async function handlePrint() {
+  if (!currentImage || !selPrinter.value) return;
+
+  btnPrint.disabled = true;
+  btnPrint.textContent = "Procesando color e imprimiendo…";
+  showStatus("Aplicando perfil ICC con LittleCMS y enviando a la impresora…", "info");
+
+  const settings: PrintJobSettings = {
+    printerName: selPrinter.value,
+    paperSizeId: selPaperSize.value ? Number(selPaperSize.value) : null,
+    mediaTypeId: selMediaType.value ? Number(selMediaType.value) : null,
+    orientation: selOrientation.value as "auto" | "portrait" | "landscape",
+    borderless: chkBorderless.checked,
+    marginMm: chkBorderless.checked ? 0 : Number(inpMargin.value),
+    scaleMode: selScaleMode.value as "fit" | "fill" | "actual",
+    copies: Math.max(1, Math.min(99, Number(inpCopies.value) || 1)),
+    colorManagedByApp: chkColorManaged.checked,
+    sourceProfileOverride: selSourceProfile.value,
+    targetIccPath: selTargetIcc.value || null,
+    renderingIntent: selIntent.value as RenderingIntentOption,
+    blackPointCompensation: chkBpc.checked,
+  };
+
+  try {
+    const res = await invoke<PrintResult>("print_current_image", { settings });
+    showStatus(res.message, "success");
+  } catch (err) {
+    showStatus(`Error al imprimir: ${err}`, "error");
+  } finally {
+    btnPrint.disabled = false;
+    btnPrint.textContent = "Imprimir ilustración";
+  }
+}
+
+function bindEvents() {
+  btnOpenImage.addEventListener("click", pickImageFile);
+  btnOpenEmpty.addEventListener("click", pickImageFile);
+  btnRefreshPrinters.addEventListener("click", loadPrinters);
+  btnLoadIcc.addEventListener("click", pickCustomIccFile);
+  btnPrint.addEventListener("click", handlePrint);
+
+  selPrinter.addEventListener("change", () => {
+    if (selPrinter.value) {
+      loadPrinterCapabilities(selPrinter.value);
+    }
+  });
+
+  btnDriverProps.addEventListener("click", async () => {
+    if (!selPrinter.value) return;
+    try {
+      const saved = await invoke<boolean>("open_driver_properties", {
+        printerName: selPrinter.value,
+      });
+      if (saved) {
+        showStatus("Preferencias nativas del driver guardadas para esta impresión.", "info");
+      }
+    } catch (err) {
+      showStatus(String(err), "error");
+    }
+  });
+
+  selPaperSize.addEventListener("change", updatePaperLayoutPreview);
+  selOrientation.addEventListener("change", updatePaperLayoutPreview);
+  selScaleMode.addEventListener("change", updatePaperLayoutPreview);
+
+  chkBorderless.addEventListener("change", () => {
+    marginField.classList.toggle("disabled-block", chkBorderless.checked);
+    updatePaperLayoutPreview();
+  });
+
+  inpMargin.addEventListener("input", () => {
+    marginValLabel.textContent = `${inpMargin.value} mm`;
+    updatePaperLayoutPreview();
+  });
+
+  chkColorManaged.addEventListener("change", () => {
+    iccControls.classList.toggle("disabled-block", !chkColorManaged.checked);
+    refreshColorPreview();
+  });
+
+  selSourceProfile.addEventListener("change", refreshColorPreview);
+  selTargetIcc.addEventListener("change", refreshColorPreview);
+  selIntent.addEventListener("change", refreshColorPreview);
+  chkBpc.addEventListener("change", refreshColorPreview);
+
+  chkSoftProof.addEventListener("change", () => {
+    chkGamutWarning.disabled = !chkSoftProof.checked;
+    gamutChip.classList.toggle("disabled", !chkSoftProof.checked);
+    if (!chkSoftProof.checked) {
+      chkGamutWarning.checked = false;
+    }
+    refreshColorPreview();
+  });
+  chkGamutWarning.addEventListener("change", refreshColorPreview);
+
+  chkContextMenu.addEventListener("change", async () => {
+    try {
+      const state = await invoke<boolean>("set_context_menu_status", {
+        enabled: chkContextMenu.checked,
+      });
+      chkContextMenu.checked = state;
+      showStatus(
+        state
+          ? 'Agregado "Imprimir con TruePrint" al menú click derecho de Windows.'
+          : "Opción removida del menú click derecho.",
+        "success"
+      );
+    } catch (err) {
+      showStatus(String(err), "error");
+    }
+  });
+
+  window.addEventListener("resize", updatePaperLayoutPreview);
+
+  // Tauri native drag & drop
+  listen<{ paths: string[] }>("tauri://drag-drop", (event) => {
+    dropZone.classList.remove("drag-over");
+    const first = event.payload?.paths?.[0];
+    if (first) {
+      loadImagePath(first);
+    }
+  });
+  listen("tauri://drag-enter", () => dropZone.classList.add("drag-over"));
+  listen("tauri://drag-leave", () => dropZone.classList.remove("drag-over"));
+}
+
+async function init() {
+  bindEvents();
+  gamutChip.classList.add("disabled");
+
+  const [ctxStatus, initialFile] = await Promise.all([
+    invoke<boolean>("get_context_menu_status").catch(() => false),
+    invoke<string | null>("get_initial_file").catch(() => null),
+  ]);
+  chkContextMenu.checked = ctxStatus;
+
+  await loadPrinters();
+
+  if (initialFile) {
+    await loadImagePath(initialFile);
+  }
+}
+
+init();

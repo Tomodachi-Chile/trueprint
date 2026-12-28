@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TruePrint — Impresión con Color Fiel</title>
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <!-- Left: Studio Preview Stage -->
+      <main class="preview-stage" id="drop-zone">
+        <header class="stage-topbar">
+          <div class="brand">
+            <span class="brand-dots" aria-hidden="true">
+              <i class="dot c"></i><i class="dot m"></i><i class="dot y"></i>
+            </span>
+            <span class="brand-name">TruePrint</span>
+            <span class="badge-icc" id="embedded-icc-badge">Sin imagen</span>
+          </div>
+          <div class="stage-actions">
+            <button id="btn-open-image" class="btn-secondary" title="Abrir ilustración">
+              Abrir imagen…
+            </button>
+          </div>
+        </header>
+
+        <div class="canvas-viewport">
+          <div id="empty-state" class="empty-state">
+            <div class="empty-icon">🎨</div>
+            <h2>Arrastra tu ilustración aquí</h2>
+            <p>PNG, JPG, TIFF, WebP o BMP con perfil ICC (Display P3, Adobe RGB, sRGB)</p>
+            <button id="btn-open-empty" class="btn-primary">Elegir archivo</button>
+          </div>
+
+          <div id="paper-wrapper" class="paper-wrapper hidden">
+            <div id="paper-sheet" class="paper-sheet">
+              <div id="printable-box" class="printable-box">
+                <img id="preview-img" alt="Vista previa de impresión" />
+              </div>
+              <div id="margin-guide" class="margin-guide"></div>
+            </div>
+            <div class="paper-meta" id="paper-meta">A4 · 210 × 297 mm</div>
+          </div>
+        </div>
+
+        <footer class="stage-footer">
+          <div class="proof-controls">
+            <label class="toggle-chip" title="Simula en pantalla cómo cambiarán los tonos con el perfil ICC del papel">
+              <input type="checkbox" id="chk-soft-proof" />
+              <span>Soft-Proof (Simular papel)</span>
+            </label>
+            <label class="toggle-chip" id="gamut-chip" title="Resalta en color chillón los tonos que la impresora no puede reproducir">
+              <input type="checkbox" id="chk-gamut-warning" disabled />
+              <span>Aviso fuera de gama</span>
+            </label>
+          </div>
+          <div class="file-dims" id="file-dims"></div>
+        </footer>
+      </main>
+
+      <!-- Right: Print & Color Inspector -->
+      <aside class="inspector">
+        <div class="inspector-scroll">
+          <!-- Printer Section -->
+          <section class="panel-group">
+            <div class="group-header">
+              <h3>Impresora</h3>
+              <button id="btn-refresh-printers" class="btn-icon" title="Actualizar impresoras">↻</button>
+            </div>
+            <label class="field">
+              <span>Dispositivo</span>
+              <select id="sel-printer"></select>
+            </label>
+            <div class="row-2">
+              <label class="field">
+                <span>Copias</span>
+                <input type="number" id="inp-copies" min="1" max="99" value="1" />
+              </label>
+              <div class="field">
+                <span>Driver nativo</span>
+                <button id="btn-driver-props" class="btn-secondary full-width" title="Abre las preferencias oficiales del fabricante (Epson/Canon/HP/Brother)">
+                  Preferencias…
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Paper & Layout Section -->
+          <section class="panel-group">
+            <h3>Papel y Bordes</h3>
+            <label class="field">
+              <span>Tamaño de papel</span>
+              <select id="sel-paper-size"></select>
+            </label>
+            <label class="field">
+              <span>Tipo de papel</span>
+              <select id="sel-media-type"></select>
+            </label>
+
+            <div class="row-2">
+              <label class="field">
+                <span>Orientación</span>
+                <select id="sel-orientation">
+                  <option value="auto">Automática</option>
+                  <option value="portrait">Vertical</option>
+                  <option value="landscape">Horizontal</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Ajuste</span>
+                <select id="sel-scale-mode">
+                  <option value="fit">Ajustar (sin recorte)</option>
+                  <option value="fill">Rellenar (cubrir hoja)</option>
+                  <option value="actual">Tamaño real (300 DPI)</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="border-row">
+              <label class="switch-row">
+                <input type="checkbox" id="chk-borderless" />
+                <span>Impresión sin bordes (Borderless)</span>
+              </label>
+            </div>
+
+            <label class="field" id="margin-field">
+              <div class="label-inline">
+                <span>Margen</span>
+                <span id="margin-val-label" class="muted">5 mm</span>
+              </div>
+              <input type="range" id="inp-margin" min="0" max="30" step="1" value="5" />
+            </label>
+          </section>
+
+          <!-- Color Management (ICC) Section -->
+          <section class="panel-group accent-group">
+            <div class="group-header">
+              <h3>Gestión de Color (ICC)</h3>
+              <span class="pill-lcms">LittleCMS</span>
+            </div>
+
+            <label class="switch-row">
+              <input type="checkbox" id="chk-color-managed" checked />
+              <span>TruePrint gestiona el color (desactiva ICM doble)</span>
+            </label>
+
+            <div id="icc-controls">
+              <label class="field">
+                <span>Perfil de entrada (ilustración)</span>
+                <select id="sel-source-profile">
+                  <option value="embedded">Usar perfil incrustado (Auto)</option>
+                  <option value="display-p3">Forzar Display P3 (iPad / Mac)</option>
+                  <option value="adobe-rgb">Forzar Adobe RGB (1998)</option>
+                  <option value="srgb">Forzar sRGB</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <div class="label-inline">
+                  <span>Perfil ICC impresora / papel</span>
+                  <button id="btn-load-icc" class="btn-link">+ Cargar .icc</button>
+                </div>
+                <select id="sel-target-icc"></select>
+              </label>
+
+              <label class="field">
+                <span>Intento de renderizado</span>
+                <select id="sel-intent">
+                  <option value="perceptual">Perceptual (recomendado ilustraciones)</option>
+                  <option value="relative-colorimetric">Colorimétrico relativo (colores exactos)</option>
+                  <option value="saturation">Saturación (gráficos vivos)</option>
+                  <option value="absolute-colorimetric">Colorimétrico absoluto</option>
+                </select>
+              </label>
+
+              <label class="switch-row">
+                <input type="checkbox" id="chk-bpc" checked />
+                <span>Compensación de punto negro (BPC)</span>
+              </label>
+            </div>
+          </section>
+
+          <!-- Windows Integration Section -->
+          <section class="panel-group">
+            <h3>Integración con Windows</h3>
+            <label class="switch-row">
+              <input type="checkbox" id="chk-context-menu" />
+              <span>Mostrar "Imprimir con TruePrint" en click derecho</span>
+            </label>
+          </section>
+        </div>
+
+        <footer class="inspector-footer">
+          <div id="status-banner" class="status-banner hidden"></div>
+          <button id="btn-print" class="btn-primary btn-print" disabled>
+            Imprimir ilustración
+          </button>
+        </footer>
+      </aside>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,204 @@
+mod color;
+mod image_io;
+mod print;
+mod registry;
+
+use color::{IccProfileInfo, RenderingIntentOption};
+use image_io::{ImageInfoDto, LoadedImageData};
+use print::{PrintJobSettings, PrintResult, PrinterCapabilities, PrinterInfo};
+use serde::Deserialize;
+use std::collections::HashMap;
+use std::sync::Mutex;
+use tauri::State;
+
+pub struct AppState {
+    pub initial_file: Mutex<Option<String>>,
+    pub current_image: Mutex<Option<LoadedImageData>>,
+    pub driver_devmodes: Mutex<HashMap<String, Vec<u8>>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewRequest {
+    pub source_profile_override: String,
+    pub target_icc_path: Option<String>,
+    pub rendering_intent: RenderingIntentOption,
+    pub black_point_compensation: bool,
+    pub soft_proof: bool,
+    pub gamut_warning: bool,
+}
+
+#[tauri::command]
+fn get_initial_file(state: State<AppState>) -> Option<String> {
+    state.initial_file.lock().ok().and_then(|g| g.clone())
+}
+
+#[tauri::command]
+fn load_image(path: String, state: State<AppState>) -> Result<ImageInfoDto, String> {
+    let loaded = image_io::load_image_from_path(&path)?;
+    let dto = loaded.to_dto();
+    let mut guard = state
+        .current_image
+        .lock()
+        .map_err(|_| "Error interno de estado".to_string())?;
+    *guard = Some(loaded);
+    Ok(dto)
+}
+
+#[tauri::command]
+fn list_printers() -> Result<Vec<PrinterInfo>, String> {
+    print::list_printers()
+}
+
+#[tauri::command]
+fn get_printer_capabilities(printer_name: String) -> Result<PrinterCapabilities, String> {
+    print::get_printer_capabilities(&printer_name)
+}
+
+#[tauri::command]
+fn list_icc_profiles(associated_paths: Vec<String>) -> Vec<IccProfileInfo> {
+    color::list_system_icc_profiles(&associated_paths)
+}
+
+#[tauri::command]
+fn inspect_custom_icc(path: String) -> Result<IccProfileInfo, String> {
+    let p = std::path::Path::new(&path);
+    let (name, color_space) = color::inspect_icc_file(p)
+        .ok_or_else(|| "El archivo seleccionado no es un perfil ICC/ICM válido.".to_string())?;
+    Ok(IccProfileInfo {
+        path,
+        name,
+        color_space,
+        printer_associated: true,
+    })
+}
+
+#[tauri::command]
+fn render_preview(req: PreviewRequest, state: State<AppState>) -> Result<String, String> {
+    let guard = state
+        .current_image
+        .lock()
+        .map_err(|_| "Error interno de estado".to_string())?;
+    let img = guard
+        .as_ref()
+        .ok_or_else(|| "No hay ninguna ilustración cargada.".to_string())?;
+
+    color::render_preview_data_url(
+        &img.rgb,
+        img.embedded_icc.as_deref(),
+        &req.source_profile_override,
+        req.target_icc_path.as_deref(),
+        req.rendering_intent,
+        req.black_point_compensation,
+        req.soft_proof,
+        req.gamut_warning,
+    )
+}
+
+#[tauri::command]
+fn open_driver_properties(printer_name: String, state: State<AppState>) -> Result<bool, String> {
+    let existing = {
+        let guard = state
+            .driver_devmodes
+            .lock()
+            .map_err(|_| "Error interno de estado".to_string())?;
+        guard.get(&printer_name).cloned()
+    };
+
+    match print::open_driver_properties(&printer_name, existing.as_deref())? {
+        Some(updated_dm) => {
+            let mut guard = state
+                .driver_devmodes
+                .lock()
+                .map_err(|_| "Error interno de estado".to_string())?;
+            guard.insert(printer_name, updated_dm);
+            Ok(true)
+        }
+        None => Ok(false),
+    }
+}
+
+#[tauri::command]
+fn print_current_image(
+    settings: PrintJobSettings,
+    state: State<AppState>,
+) -> Result<PrintResult, String> {
+    let (rgb, embedded_icc, file_name) = {
+        let guard = state
+            .current_image
+            .lock()
+            .map_err(|_| "Error interno de estado".to_string())?;
+        let img = guard
+            .as_ref()
+            .ok_or_else(|| "Carga una ilustración antes de imprimir.".to_string())?;
+        (
+            img.rgb.clone(),
+            img.embedded_icc.clone(),
+            img.file_name.clone(),
+        )
+    };
+
+    let final_rgb = if settings.color_managed_by_app {
+        color::transform_rgb_for_print(
+            &rgb,
+            embedded_icc.as_deref(),
+            &settings.source_profile_override,
+            settings.target_icc_path.as_deref(),
+            settings.rendering_intent,
+            settings.black_point_compensation,
+        )?
+    } else {
+        rgb
+    };
+
+    let saved_dm = {
+        let guard = state
+            .driver_devmodes
+            .lock()
+            .map_err(|_| "Error interno de estado".to_string())?;
+        guard.get(&settings.printer_name).cloned()
+    };
+
+    print::print_rgb_image(&final_rgb, &file_name, &settings, saved_dm.as_deref())
+}
+
+#[tauri::command]
+fn get_context_menu_status() -> bool {
+    registry::is_context_menu_registered()
+}
+
+#[tauri::command]
+fn set_context_menu_status(enabled: bool) -> Result<bool, String> {
+    registry::set_context_menu_registered(enabled)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    // Capture image path passed via Windows right-click context menu ("trueprint.exe %1")
+    let cli_file = std::env::args()
+        .skip(1)
+        .find(|arg| !arg.starts_with('-') && std::path::Path::new(arg).is_file());
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(AppState {
+            initial_file: Mutex::new(cli_file),
+            current_image: Mutex::new(None),
+            driver_devmodes: Mutex::new(HashMap::new()),
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_initial_file,
+            load_image,
+            list_printers,
+            get_printer_capabilities,
+            list_icc_profiles,
+            inspect_custom_icc,
+            render_preview,
+            open_driver_properties,
+            print_current_image,
+            get_context_menu_status,
+            set_context_menu_status,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running TruePrint");
+}
