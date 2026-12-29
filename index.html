@@ -55,13 +55,13 @@
 
         <footer class="stage-footer">
           <div class="proof-controls">
-            <label class="toggle-chip">
+            <label class="toggle-chip" id="soft-proof-chip" title="Muestra en pantalla cómo saldrán los tonos en papel con el perfil ICC elegido">
               <input type="checkbox" id="chk-soft-proof" />
-              <span data-i18n="softProof">Soft-Proof (Simular papel)</span>
+              <span data-i18n="softProof">Simular impresión (vista real)</span>
             </label>
-            <label class="toggle-chip" id="gamut-chip">
+            <label class="toggle-chip" id="gamut-chip" title="Resalta los tonos que la impresora no puede reproducir con exactitud">
               <input type="checkbox" id="chk-gamut-warning" disabled />
-              <span data-i18n="gamutWarning">Aviso fuera de gama</span>
+              <span data-i18n="gamutWarning">Marcar colores fuera de rango</span>
             </label>
           </div>
           <div class="file-dims" id="file-dims"></div>
@@ -252,7 +252,7 @@
           </span>
         </div>
         <h2 id="about-title">TruePrint</h2>
-        <div class="about-version">v0.2.6</div>
+        <div class="about-version">v0.2.7</div>
         <p class="about-subtitle" data-i18n="aboutSubtitle">
           Impresión con gestión de color ICC real para ilustraciones
         </p>

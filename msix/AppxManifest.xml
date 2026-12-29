@@ -16,7 +16,7 @@
   <Identity
     Name="__STORE_IDENTITY_NAME__"
     Publisher="__STORE_PUBLISHER_ID__"
-    Version="0.2.6.0"
+    Version="0.2.7.0"
     ProcessorArchitecture="x64" />
 
   <Properties>

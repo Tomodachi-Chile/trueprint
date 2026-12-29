@@ -82,6 +82,7 @@ const selIntent = $<HTMLSelectElement>("sel-intent");
 const chkBpc = $<HTMLInputElement>("chk-bpc");
 
 const chkSoftProof = $<HTMLInputElement>("chk-soft-proof");
+const softProofChip = $<HTMLLabelElement>("soft-proof-chip");
 const chkGamutWarning = $<HTMLInputElement>("chk-gamut-warning");
 const gamutChip = $<HTMLLabelElement>("gamut-chip");
 const chkContextMenu = $<HTMLInputElement>("chk-context-menu");
@@ -95,6 +96,8 @@ function applyLanguage(lang: Lang, persist = false) {
 
   btnLangEs.classList.toggle("active", lang === "es");
   btnLangEn.classList.toggle("active", lang === "en");
+  softProofChip.title = t("softProofTip");
+  gamutChip.title = t("gamutWarningTip");
 
   document.querySelectorAll<HTMLElement>("[data-i18n]").forEach((el) => {
     const key = el.dataset.i18n;
@@ -601,14 +604,19 @@ function bindEvents() {
   chkBpc.addEventListener("change", refreshColorPreview);
 
   chkSoftProof.addEventListener("change", () => {
+    softProofChip.classList.toggle("active", chkSoftProof.checked);
     chkGamutWarning.disabled = !chkSoftProof.checked;
     gamutChip.classList.toggle("disabled", !chkSoftProof.checked);
     if (!chkSoftProof.checked) {
       chkGamutWarning.checked = false;
+      gamutChip.classList.remove("active");
     }
     refreshColorPreview();
   });
-  chkGamutWarning.addEventListener("change", refreshColorPreview);
+  chkGamutWarning.addEventListener("change", () => {
+    gamutChip.classList.toggle("active", chkGamutWarning.checked);
+    refreshColorPreview();
+  });
 
   chkContextMenu.addEventListener("change", async () => {
     try {
