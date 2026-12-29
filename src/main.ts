@@ -69,7 +69,7 @@ const btnUpdatePill = $<HTMLButtonElement>("btn-update-pill");
 const updatePillText = $<HTMLSpanElement>("update-pill-text");
 const updateModal = $<HTMLDivElement>("update-modal");
 const updateVersionBadge = $<HTMLDivElement>("update-version-badge");
-const updateNotesBody = $<HTMLPreElement>("update-notes-body");
+const updateNotesBody = $<HTMLDivElement>("update-notes-body");
 const updateProgressWrap = $<HTMLDivElement>("update-progress-wrap");
 const updateProgressFill = $<HTMLDivElement>("update-progress-fill");
 const updateProgressText = $<HTMLDivElement>("update-progress-text");
@@ -170,9 +170,62 @@ function applyLanguage(lang: Lang, persist = false) {
   syncAllCustomSelects();
 }
 
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function formatInlineMarkdown(line: string): string {
+  return escapeHtml(line)
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/`([^`]+)`/g, "<code>$1</code>");
+}
+
+function renderReleaseNotesHtml(md: string): string {
+  const lines = md.replace(/\r\n/g, "\n").split("\n");
+  const out: string[] = [];
+  let inList = false;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      if (inList) {
+        out.push("</ul>");
+        inList = false;
+      }
+      continue;
+    }
+    if (/^#{1,3}\s+/.test(line)) {
+      if (inList) {
+        out.push("</ul>");
+        inList = false;
+      }
+      const title = line.replace(/^#{1,3}\s+/, "");
+      out.push(`<h4>${formatInlineMarkdown(title)}</h4>`);
+    } else if (/^[-*•]\s+/.test(line)) {
+      if (!inList) {
+        out.push("<ul>");
+        inList = true;
+      }
+      const item = line.replace(/^[-*•]\s+/, "");
+      out.push(`<li>${formatInlineMarkdown(item)}</li>`);
+    } else {
+      if (inList) {
+        out.push("</ul>");
+        inList = false;
+      }
+      out.push(`<p>${formatInlineMarkdown(line)}</p>`);
+    }
+  }
+  if (inList) out.push("</ul>");
+  return out.join("");
+}
+
 function openUpdateModal(info: UpdateHandle) {
   updateVersionBadge.textContent = `v${info.currentVersion} → v${info.latestVersion}`;
-  updateNotesBody.textContent = info.notes || t("updateNoNotes");
+  updateNotesBody.innerHTML = renderReleaseNotesHtml(info.notes || t("updateNoNotes"));
   updateProgressWrap.classList.add("hidden");
   updateProgressFill.style.width = "0%";
   btnUpdateDownload.disabled = false;
