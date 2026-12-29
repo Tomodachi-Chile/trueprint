@@ -264,7 +264,7 @@
           </span>
         </div>
         <h2 id="about-title">TruePrint</h2>
-        <div class="about-version">v0.3.6</div>
+        <div class="about-version">v0.3.7</div>
         <p class="about-subtitle" data-i18n="aboutSubtitle">
           Impresión con gestión de color ICC real para ilustraciones
         </p>
@@ -346,6 +346,33 @@
           </button>
           <button type="button" id="btn-confirm-go" class="btn-primary" data-i18n="confirmGo">
             Confirmar e imprimir
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Incoming File Modal (when TruePrint already has an image open) -->
+    <div id="incoming-file-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="incoming-title">
+      <div class="modal-card confirm-card">
+        <h2 id="incoming-title" data-i18n="incomingTitle">Ya tienes una imagen abierta</h2>
+        <p class="about-subtitle" id="incoming-desc" data-i18n="incomingDesc">
+          ¿Qué deseas hacer con el nuevo archivo?
+        </p>
+        <div class="confirm-summary">
+          <div class="confirm-row">
+            <span data-i18n="openImage">Archivo</span>
+            <strong id="incoming-file-name"></strong>
+          </div>
+        </div>
+        <div class="update-actions">
+          <button type="button" id="btn-incoming-cancel" class="btn-secondary" data-i18n="confirmCancel">
+            Cancelar
+          </button>
+          <button type="button" id="btn-incoming-new-win" class="btn-secondary" data-i18n="incomingNewWindow">
+            Abrir en nueva ventana
+          </button>
+          <button type="button" id="btn-incoming-replace" class="btn-primary" data-i18n="incomingReplace">
+            Reemplazar actual
           </button>
         </div>
       </div>

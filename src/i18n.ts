@@ -122,6 +122,10 @@ export const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     confirmBorderlessHint: "Tip: en impresoras Canon/Epson, activa también «Sin bordes» en Preferencias… del driver.",
     confirmCancel: "Cancelar",
     confirmGo: "Confirmar e imprimir",
+    incomingTitle: "Ya tienes una imagen abierta",
+    incomingDesc: "¿Qué deseas hacer con el nuevo archivo?",
+    incomingReplace: "Reemplazar actual",
+    incomingNewWindow: "Abrir en nueva ventana",
     dragOverlay: "Suelta la ilustración para cargarla",
   },
   en: {
@@ -232,6 +236,10 @@ export const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     confirmBorderlessHint: "Tip: on Canon/Epson printers, also enable 'Borderless' inside driver Preferences…",
     confirmCancel: "Cancel",
     confirmGo: "Confirm & Print",
+    incomingTitle: "An image is already open",
+    incomingDesc: "What would you like to do with the new file?",
+    incomingReplace: "Replace current",
+    incomingNewWindow: "Open in new window",
     dragOverlay: "Drop your illustration to open",
   },
 };

@@ -1,5 +1,6 @@
 import "./styles.css";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { detectInitialLang, saveLang, TRANSLATIONS, type Lang } from "./i18n";
@@ -29,6 +30,7 @@ let currentCaps: PrinterCapabilities | null = null;
 let iccProfiles: IccProfileInfo[] = [];
 let previewRequestSeq = 0;
 let availableUpdate: UpdateHandle | null = null;
+let pendingIncomingPath: string | null = null;
 
 function t(key: string): string {
   return TRANSLATIONS[currentLang][key] ?? TRANSLATIONS.es[key] ?? key;
@@ -86,6 +88,11 @@ const cfIcc = $<HTMLElement>("cf-icc");
 const cfBorderlessHint = $<HTMLDivElement>("cf-borderless-hint");
 const btnConfirmCancel = $<HTMLButtonElement>("btn-confirm-cancel");
 const btnConfirmGo = $<HTMLButtonElement>("btn-confirm-go");
+const incomingFileModal = $<HTMLDivElement>("incoming-file-modal");
+const incomingFileName = $<HTMLElement>("incoming-file-name");
+const btnIncomingCancel = $<HTMLButtonElement>("btn-incoming-cancel");
+const btnIncomingNewWin = $<HTMLButtonElement>("btn-incoming-new-win");
+const btnIncomingReplace = $<HTMLButtonElement>("btn-incoming-replace");
 const btnRefreshPrinters = $<HTMLButtonElement>("btn-refresh-printers");
 const btnDriverProps = $<HTMLButtonElement>("btn-driver-props");
 const btnLoadIcc = $<HTMLButtonElement>("btn-load-icc");
@@ -774,6 +781,49 @@ function bindEvents() {
     if (e.target === confirmPrintModal) confirmPrintModal.classList.add("hidden");
   });
   btnConfirmGo.addEventListener("click", handlePrint);
+
+  btnIncomingCancel.addEventListener("click", () => {
+    pendingIncomingPath = null;
+    incomingFileModal.classList.add("hidden");
+  });
+  incomingFileModal.addEventListener("click", (e) => {
+    if (e.target === incomingFileModal) {
+      pendingIncomingPath = null;
+      incomingFileModal.classList.add("hidden");
+    }
+  });
+  btnIncomingReplace.addEventListener("click", () => {
+    const p = pendingIncomingPath;
+    pendingIncomingPath = null;
+    incomingFileModal.classList.add("hidden");
+    if (p) loadImagePath(p);
+  });
+  btnIncomingNewWin.addEventListener("click", async () => {
+    const p = pendingIncomingPath;
+    pendingIncomingPath = null;
+    incomingFileModal.classList.add("hidden");
+    if (p) {
+      try {
+        await invoke("open_in_new_window", { path: p });
+      } catch (err) {
+        showStatus(String(err), "error");
+      }
+    }
+  });
+
+  // Listen for right-click "Print with TruePrint" when an instance is already running
+  listen<string>("incoming-file", (event) => {
+    const newPath = event.payload;
+    if (!newPath) return;
+    if (!currentImage) {
+      loadImagePath(newPath);
+    } else {
+      pendingIncomingPath = newPath;
+      const baseName = newPath.split(/[\\/]/).pop() ?? newPath;
+      incomingFileName.textContent = baseName;
+      incomingFileModal.classList.remove("hidden");
+    }
+  });
 
   btnCopiesDec.addEventListener("click", () => {
     const val = Math.max(1, (Number(inpCopies.value) || 1) - 1);

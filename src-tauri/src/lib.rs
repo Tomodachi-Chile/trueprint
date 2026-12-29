@@ -9,7 +9,7 @@ use print::{PrintJobSettings, PrintResult, PrinterCapabilities, PrinterInfo};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::Mutex;
-use tauri::State;
+use tauri::{Emitter, Manager, State};
 
 pub struct AppState {
     pub initial_file: Mutex<Option<String>>,
@@ -214,6 +214,18 @@ fn is_store_package() -> bool {
 }
 
 #[tauri::command]
+fn open_in_new_window(path: String) -> Result<(), String> {
+    let exe = std::env::current_exe()
+        .map_err(|e| format!("No se pudo ubicar el ejecutable de TruePrint: {e}"))?;
+    std::process::Command::new(exe)
+        .arg("--new-window")
+        .arg(&path)
+        .spawn()
+        .map_err(|e| format!("No se pudo abrir una nueva ventana: {e}"))?;
+    Ok(())
+}
+
+#[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
     let is_allowed = url == "https://www.tomodachi.cl"
         || url == "https://github.com/Tomodachi-Chile/trueprint"
@@ -247,15 +259,41 @@ fn open_external_url(url: String) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Capture image path passed via Windows right-click context menu ("trueprint.exe %1")
-    let cli_file = std::env::args()
-        .skip(1)
-        .find(|arg| !arg.starts_with('-') && std::path::Path::new(arg).is_file());
+    let args: Vec<String> = std::env::args().collect();
+    let allow_new_window = args.iter().any(|a| a == "--new-window");
 
-    tauri::Builder::default()
+    // Capture image path passed via Windows right-click context menu ("trueprint.exe %1")
+    let cli_file = args
+        .iter()
+        .skip(1)
+        .find(|arg| !arg.starts_with('-') && std::path::Path::new(arg).is_file())
+        .cloned();
+
+    let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build());
+
+    // Keep single instance by default so right-clicking a photo reuses the open window
+    // (or asks to replace vs. open a new window). `--new-window` bypasses the lock on purpose.
+    if !allow_new_window {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+            if let Some(file_arg) = argv
+                .iter()
+                .skip(1)
+                .find(|arg| !arg.starts_with('-') && std::path::Path::new(arg).is_file())
+            {
+                let _ = app.emit("incoming-file", file_arg.clone());
+            }
+        }));
+    }
+
+    builder
         .manage(AppState {
             initial_file: Mutex::new(cli_file),
             current_image: Mutex::new(None),
@@ -275,6 +313,7 @@ pub fn run() {
             get_context_menu_status,
             set_context_menu_status,
             is_store_package,
+            open_in_new_window,
             open_external_url,
         ])
         .run(tauri::generate_context!())
