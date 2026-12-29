@@ -35,8 +35,8 @@ fn get_initial_file(state: State<AppState>) -> Option<String> {
 }
 
 #[tauri::command]
-fn load_image(path: String, state: State<AppState>) -> Result<ImageInfoDto, String> {
-    let loaded = image_io::load_image_from_path(&path)?;
+fn load_image(path: String, page: Option<u32>, state: State<AppState>) -> Result<ImageInfoDto, String> {
+    let loaded = image_io::load_image_from_path(&path, page)?;
     let dto = loaded.to_dto();
     let mut guard = state
         .current_image

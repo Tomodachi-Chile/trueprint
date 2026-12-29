@@ -41,7 +41,7 @@
           <div id="empty-state" class="empty-state">
             <div class="empty-icon">🎨</div>
             <h2 data-i18n="emptyTitle">Arrastra tu ilustración aquí</h2>
-            <p data-i18n="emptyDesc">PNG, JPG, TIFF, WebP o BMP con perfil ICC (Display P3, Adobe RGB, sRGB)</p>
+            <p data-i18n="emptyDesc">PNG, JPG, TIFF, WebP, BMP, SVG, PDF o PSD (con perfil ICC: Display P3, Adobe RGB, sRGB)</p>
             <button id="btn-open-empty" class="btn-primary" data-i18n="chooseFile">Elegir archivo</button>
           </div>
 
@@ -67,7 +67,14 @@
               <span data-i18n="gamutWarning">Marcar colores fuera de rango</span>
             </label>
           </div>
-          <div class="file-dims" id="file-dims"></div>
+          <div class="stage-footer-right">
+            <div id="pdf-pager" class="pdf-pager hidden">
+              <button type="button" id="btn-page-prev" class="btn-step small" title="Anterior">‹</button>
+              <span id="pdf-page-indicator" class="pdf-page-text">Pág. 1 / 1</span>
+              <button type="button" id="btn-page-next" class="btn-step small" title="Siguiente">›</button>
+            </div>
+            <div class="file-dims" id="file-dims"></div>
+          </div>
         </footer>
       </main>
 
@@ -255,7 +262,7 @@
           </span>
         </div>
         <h2 id="about-title">TruePrint</h2>
-        <div class="about-version">v0.2.9</div>
+        <div class="about-version">v0.3.0</div>
         <p class="about-subtitle" data-i18n="aboutSubtitle">
           Impresión con gestión de color ICC real para ilustraciones
         </p>

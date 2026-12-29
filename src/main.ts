@@ -41,6 +41,10 @@ const previewImg = $<HTMLImageElement>("preview-img");
 const paperMeta = $<HTMLDivElement>("paper-meta");
 const embeddedIccBadge = $<HTMLSpanElement>("embedded-icc-badge");
 const fileDims = $<HTMLDivElement>("file-dims");
+const pdfPager = $<HTMLDivElement>("pdf-pager");
+const btnPagePrev = $<HTMLButtonElement>("btn-page-prev");
+const btnPageNext = $<HTMLButtonElement>("btn-page-next");
+const pdfPageIndicator = $<HTMLSpanElement>("pdf-page-indicator");
 
 const btnOpenImage = $<HTMLButtonElement>("btn-open-image");
 const btnClearImage = $<HTMLButtonElement>("btn-clear-image");
@@ -120,10 +124,15 @@ function applyLanguage(lang: Lang, persist = false) {
   });
 
   if (currentImage) {
-    if (currentImage.hasEmbeddedIcc) {
-      embeddedIccBadge.textContent = `ICC: ${currentImage.embeddedIccName ?? "Embedded"}`;
+    if (currentImage.hasEmbeddedIcc || currentImage.embeddedIccName) {
+      embeddedIccBadge.textContent = currentImage.hasEmbeddedIcc
+        ? `ICC: ${currentImage.embeddedIccName ?? "Embedded"}`
+        : currentImage.embeddedIccName ?? t("noEmbeddedIcc");
     } else {
       embeddedIccBadge.textContent = t("noEmbeddedIcc");
+    }
+    if (currentImage.pageCount > 1) {
+      pdfPageIndicator.textContent = `${t("pageLabel")} ${currentImage.currentPage} / ${currentImage.pageCount}`;
     }
     updatePaperLayoutPreview();
   }
@@ -293,10 +302,10 @@ async function refreshColorPreview() {
   }
 }
 
-async function loadImagePath(path: string) {
+async function loadImagePath(path: string, page?: number) {
   clearStatus();
   try {
-    const info = await invoke<ImageInfoDto>("load_image", { path });
+    const info = await invoke<ImageInfoDto>("load_image", { path, page: page ?? null });
     currentImage = info;
 
     emptyState.classList.add("hidden");
@@ -307,9 +316,21 @@ async function loadImagePath(path: string) {
     if (info.hasEmbeddedIcc) {
       embeddedIccBadge.textContent = `ICC: ${info.embeddedIccName ?? "Embedded"}`;
       embeddedIccBadge.classList.add("has-icc");
+    } else if (info.embeddedIccName) {
+      embeddedIccBadge.textContent = info.embeddedIccName;
+      embeddedIccBadge.classList.add("has-icc");
     } else {
       embeddedIccBadge.textContent = t("noEmbeddedIcc");
       embeddedIccBadge.classList.remove("has-icc");
+    }
+
+    if (info.pageCount > 1) {
+      pdfPager.classList.remove("hidden");
+      pdfPageIndicator.textContent = `${t("pageLabel")} ${info.currentPage} / ${info.pageCount}`;
+      btnPagePrev.disabled = info.currentPage <= 1;
+      btnPageNext.disabled = info.currentPage >= info.pageCount;
+    } else {
+      pdfPager.classList.add("hidden");
     }
 
     const cmW = ((info.width / 300) * 2.54).toFixed(1);
@@ -318,7 +339,7 @@ async function loadImagePath(path: string) {
 
     await refreshColorPreview();
   } catch (err) {
-    showStatus(`No se pudo cargar la imagen: ${err}`, "error");
+    showStatus(`No se pudo cargar el archivo: ${err}`, "error");
   }
 }
 
@@ -327,6 +348,7 @@ async function clearCurrentImage() {
   currentImage = null;
   previewImg.removeAttribute("src");
   paperWrapper.classList.add("hidden");
+  pdfPager.classList.add("hidden");
   emptyState.classList.remove("hidden");
   btnClearImage.classList.add("hidden");
   btnPrint.disabled = true;
@@ -511,8 +533,8 @@ async function pickImageFile() {
     multiple: false,
     filters: [
       {
-        name: "Ilustraciones e imágenes",
-        extensions: ["png", "jpg", "jpeg", "tif", "tiff", "webp", "bmp"],
+        name: "Imágenes, SVG, PDF y PSD",
+        extensions: ["png", "jpg", "jpeg", "tif", "tiff", "webp", "bmp", "svg", "pdf", "psd"],
       },
     ],
   });
@@ -581,6 +603,16 @@ function bindEvents() {
   btnOpenImage.addEventListener("click", pickImageFile);
   btnClearImage.addEventListener("click", clearCurrentImage);
   btnOpenEmpty.addEventListener("click", pickImageFile);
+  btnPagePrev.addEventListener("click", () => {
+    if (currentImage && currentImage.currentPage > 1) {
+      loadImagePath(currentImage.path, currentImage.currentPage - 1);
+    }
+  });
+  btnPageNext.addEventListener("click", () => {
+    if (currentImage && currentImage.currentPage < currentImage.pageCount) {
+      loadImagePath(currentImage.path, currentImage.currentPage + 1);
+    }
+  });
   btnLangEs.addEventListener("click", () => applyLanguage("es", true));
   btnLangEn.addEventListener("click", () => applyLanguage("en", true));
   btnAbout.addEventListener("click", () => aboutModal.classList.remove("hidden"));

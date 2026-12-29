@@ -8,6 +8,8 @@ export interface ImageInfoDto {
   embeddedIccName: string | null;
   embeddedIccSpace: string | null;
   originalColorType: string;
+  pageCount: number;
+  currentPage: number;
 }
 
 export interface PrinterInfo {
