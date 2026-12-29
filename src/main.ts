@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { detectInitialLang, saveLang, TRANSLATIONS, type Lang } from "./i18n";
+import { syncAllCustomSelects, upgradeAllSelects } from "./custom-select";
 import { checkForUpdates, GITHUB_REPO_URL, PRIVACY_URL, type UpdateInfo } from "./updater";
 import type {
   IccProfileInfo,
@@ -138,6 +139,7 @@ function applyLanguage(lang: Lang, persist = false) {
   if (availableUpdate) {
     updatePillText.textContent = `${t("updateAvailablePill")} v${availableUpdate.latestVersion}`;
   }
+  syncAllCustomSelects();
 }
 
 function openUpdateModal(info: UpdateInfo) {
@@ -378,7 +380,10 @@ async function loadPrinterCapabilities(printerName: string) {
       for (const ps of caps.paperSizes) {
         const opt = document.createElement("option");
         opt.value = String(ps.id);
-        opt.textContent = `${ps.name} (${Math.round(ps.widthMm)}×${Math.round(ps.heightMm)} mm)`;
+        const hasMmAlready = /\bmm\b/i.test(ps.name);
+        opt.textContent = hasMmAlready
+          ? ps.name
+          : `${ps.name} (${Math.round(ps.widthMm)}×${Math.round(ps.heightMm)} mm)`;
         selPaperSize.appendChild(opt);
       }
       // Prefer A4 or Letter if present
@@ -719,6 +724,7 @@ function bindEvents() {
 }
 
 async function init() {
+  upgradeAllSelects();
   bindEvents();
   applyLanguage(currentLang, false);
   gamutChip.classList.add("disabled");

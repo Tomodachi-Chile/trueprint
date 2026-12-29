@@ -1,4 +1,4 @@
-export const APP_VERSION = "0.2.8";
+export const APP_VERSION = "0.2.9";
 export const GITHUB_REPO = "Tomodachi-Chile/trueprint";
 export const GITHUB_REPO_URL = `https://github.com/${GITHUB_REPO}`;
 export const PRIVACY_URL = `${GITHUB_REPO_URL}/blob/main/PRIVACY.md`;
