@@ -1,6 +1,6 @@
 import "./styles.css";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { detectInitialLang, saveLang, TRANSLATIONS, type Lang } from "./i18n";
 import type {
@@ -612,16 +612,24 @@ function bindEvents() {
 
   window.addEventListener("resize", updatePaperLayoutPreview);
 
-  // Tauri native drag & drop
-  listen<{ paths: string[] }>("tauri://drag-drop", (event) => {
-    dropZone.classList.remove("drag-over");
-    const first = event.payload?.paths?.[0];
-    if (first) {
-      loadImagePath(first);
+  // Tauri v2 official native drag & drop API
+  window.addEventListener("dragover", (e) => e.preventDefault());
+  window.addEventListener("drop", (e) => e.preventDefault());
+
+  getCurrentWebview().onDragDropEvent((event) => {
+    const payload = event.payload;
+    if (payload.type === "enter" || payload.type === "over") {
+      dropZone.classList.add("drag-over");
+    } else if (payload.type === "leave") {
+      dropZone.classList.remove("drag-over");
+    } else if (payload.type === "drop") {
+      dropZone.classList.remove("drag-over");
+      const first = payload.paths?.[0];
+      if (first) {
+        loadImagePath(first);
+      }
     }
   });
-  listen("tauri://drag-enter", () => dropZone.classList.add("drag-over"));
-  listen("tauri://drag-leave", () => dropZone.classList.remove("drag-over"));
 }
 
 async function init() {
