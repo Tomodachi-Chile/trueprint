@@ -76,6 +76,16 @@ const updateProgressText = $<HTMLDivElement>("update-progress-text");
 const btnUpdateLater = $<HTMLButtonElement>("btn-update-later");
 const btnUpdateGithub = $<HTMLButtonElement>("btn-update-github");
 const btnUpdateDownload = $<HTMLButtonElement>("btn-update-download");
+const confirmPrintModal = $<HTMLDivElement>("confirm-print-modal");
+const cfPrinter = $<HTMLElement>("cf-printer");
+const cfCopies = $<HTMLElement>("cf-copies");
+const cfPaper = $<HTMLElement>("cf-paper");
+const cfBorders = $<HTMLElement>("cf-borders");
+const cfQuality = $<HTMLElement>("cf-quality");
+const cfIcc = $<HTMLElement>("cf-icc");
+const cfBorderlessHint = $<HTMLDivElement>("cf-borderless-hint");
+const btnConfirmCancel = $<HTMLButtonElement>("btn-confirm-cancel");
+const btnConfirmGo = $<HTMLButtonElement>("btn-confirm-go");
 const btnRefreshPrinters = $<HTMLButtonElement>("btn-refresh-printers");
 const btnDriverProps = $<HTMLButtonElement>("btn-driver-props");
 const btnLoadIcc = $<HTMLButtonElement>("btn-load-icc");
@@ -468,14 +478,14 @@ async function loadPrinterCapabilities(printerName: string) {
       selDuplex.value = "simplex";
     }
 
-    // Quality presets + exact printer DPIs
-    const prevQuality = selQuality.value || "driver";
+    // Quality presets + exact printer DPIs (default: High for art/illustrations)
+    const prevQuality = selQuality.value || "high";
     selQuality.innerHTML = "";
     const presets: Array<[string, string]> = [
-      ["driver", t("qualityDriver")],
       ["high", t("qualityHigh")],
       ["medium", t("qualityMedium")],
       ["draft", t("qualityDraft")],
+      ["driver", t("qualityDriver")],
     ];
     for (const [val, label] of presets) {
       const opt = document.createElement("option");
@@ -491,7 +501,7 @@ async function loadPrinterCapabilities(printerName: string) {
     }
     selQuality.value = Array.from(selQuality.options).some((o) => o.value === prevQuality)
       ? prevQuality
-      : "driver";
+      : "high";
 
     // Default margin
     const defMargin = Math.min(30, Math.max(0, Math.round(caps.defaultMarginMm)));
@@ -574,8 +584,37 @@ async function pickCustomIccFile() {
   }
 }
 
+function selectedOptionText(sel: HTMLSelectElement): string {
+  return sel.options[sel.selectedIndex]?.textContent?.trim() ?? "";
+}
+
+function openConfirmPrintModal() {
+  if (!currentImage || !selPrinter.value) return;
+
+  const copies = Math.max(1, Math.min(99, Number(inpCopies.value) || 1));
+  const paperText = `${selectedOptionText(selPaperSize)} · ${selectedOptionText(selMediaType)}`;
+  const borderText = chkBorderless.checked
+    ? `${t("borderlessTag")} · ${selectedOptionText(selScaleMode)}`
+    : `${t("marginTag")} ${inpMargin.value} mm · ${selectedOptionText(selScaleMode)}`;
+  const qualityText = `${selectedOptionText(selQuality)} · ${selectedOptionText(selColorMode)}`;
+  const iccText = chkColorManaged.checked
+    ? `${selectedOptionText(selTargetIcc)} (${selectedOptionText(selIntent).split(" ")[0]})`
+    : t("confirmIccDriver");
+
+  cfPrinter.textContent = selPrinter.value;
+  cfCopies.textContent = String(copies);
+  cfPaper.textContent = paperText;
+  cfBorders.textContent = borderText;
+  cfQuality.textContent = qualityText;
+  cfIcc.textContent = iccText;
+  cfBorderlessHint.classList.toggle("hidden", !chkBorderless.checked);
+
+  confirmPrintModal.classList.remove("hidden");
+}
+
 async function handlePrint() {
   if (!currentImage || !selPrinter.value) return;
+  confirmPrintModal.classList.add("hidden");
 
   btnPrint.disabled = true;
   btnPrint.textContent = t("printingBtn");
@@ -586,7 +625,7 @@ async function handlePrint() {
     paperSizeId: selPaperSize.value ? Number(selPaperSize.value) : null,
     mediaTypeId: selMediaType.value ? Number(selMediaType.value) : null,
     paperBinId: selPaperBin.value ? Number(selPaperBin.value) : null,
-    printQuality: selQuality.value || "driver",
+    printQuality: selQuality.value || "high",
     colorMode: selColorMode.value as "color" | "grayscale",
     duplex: selDuplex.value as "simplex" | "vertical" | "horizontal",
     orientation: selOrientation.value as "auto" | "portrait" | "landscape",
@@ -673,7 +712,12 @@ function bindEvents() {
   });
   btnRefreshPrinters.addEventListener("click", loadPrinters);
   btnLoadIcc.addEventListener("click", pickCustomIccFile);
-  btnPrint.addEventListener("click", handlePrint);
+  btnPrint.addEventListener("click", openConfirmPrintModal);
+  btnConfirmCancel.addEventListener("click", () => confirmPrintModal.classList.add("hidden"));
+  confirmPrintModal.addEventListener("click", (e) => {
+    if (e.target === confirmPrintModal) confirmPrintModal.classList.add("hidden");
+  });
+  btnConfirmGo.addEventListener("click", handlePrint);
 
   btnCopiesDec.addEventListener("click", () => {
     const val = Math.max(1, (Number(inpCopies.value) || 1) - 1);
