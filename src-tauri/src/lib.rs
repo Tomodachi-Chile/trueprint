@@ -197,12 +197,10 @@ fn set_context_menu_status(enabled: bool) -> Result<bool, String> {
 
 #[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
-    let allowed = [
-        "https://www.tomodachi.cl",
-        "https://github.com/setorox/trueprint",
-        "https://github.com/setorox/trueprint/blob/main/PRIVACY.md",
-    ];
-    if !allowed.contains(&url.as_str()) {
+    let is_allowed = url == "https://www.tomodachi.cl"
+        || url == "https://github.com/Tomodachi-Chile/trueprint"
+        || url.starts_with("https://github.com/Tomodachi-Chile/trueprint/");
+    if !is_allowed {
         return Err("URL no permitida".to_string());
     }
     #[cfg(windows)]

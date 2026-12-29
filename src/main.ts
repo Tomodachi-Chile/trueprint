@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { detectInitialLang, saveLang, TRANSLATIONS, type Lang } from "./i18n";
+import { checkForUpdates, GITHUB_REPO_URL, PRIVACY_URL, type UpdateInfo } from "./updater";
 import type {
   IccProfileInfo,
   ImageInfoDto,
@@ -20,6 +21,7 @@ let currentImage: ImageInfoDto | null = null;
 let currentCaps: PrinterCapabilities | null = null;
 let iccProfiles: IccProfileInfo[] = [];
 let previewRequestSeq = 0;
+let availableUpdate: UpdateInfo | null = null;
 
 function t(key: string): string {
   return TRANSLATIONS[currentLang][key] ?? TRANSLATIONS.es[key] ?? key;
@@ -50,6 +52,16 @@ const btnCloseAbout = $<HTMLButtonElement>("btn-close-about");
 const btnLinkTomodachi = $<HTMLButtonElement>("btn-link-tomodachi");
 const btnLinkPrivacy = $<HTMLButtonElement>("btn-link-privacy");
 const btnLinkGithub = $<HTMLButtonElement>("btn-link-github");
+const btnCheckUpdates = $<HTMLButtonElement>("btn-check-updates");
+const aboutUpdateMsg = $<HTMLDivElement>("about-update-msg");
+const btnUpdatePill = $<HTMLButtonElement>("btn-update-pill");
+const updatePillText = $<HTMLSpanElement>("update-pill-text");
+const updateModal = $<HTMLDivElement>("update-modal");
+const updateVersionBadge = $<HTMLDivElement>("update-version-badge");
+const updateNotesBody = $<HTMLPreElement>("update-notes-body");
+const btnUpdateLater = $<HTMLButtonElement>("btn-update-later");
+const btnUpdateGithub = $<HTMLButtonElement>("btn-update-github");
+const btnUpdateDownload = $<HTMLButtonElement>("btn-update-download");
 const btnRefreshPrinters = $<HTMLButtonElement>("btn-refresh-printers");
 const btnDriverProps = $<HTMLButtonElement>("btn-driver-props");
 const btnLoadIcc = $<HTMLButtonElement>("btn-load-icc");
@@ -122,6 +134,43 @@ function applyLanguage(lang: Lang, persist = false) {
   }
   if (selPaperBin.options.length > 0) {
     selPaperBin.options[0].textContent = t("autoBin");
+  }
+  if (availableUpdate) {
+    updatePillText.textContent = `${t("updateAvailablePill")} v${availableUpdate.latestVersion}`;
+  }
+}
+
+function openUpdateModal(info: UpdateInfo) {
+  updateVersionBadge.textContent = `v${info.currentVersion} → v${info.latestVersion}`;
+  updateNotesBody.textContent = info.notes || t("updateNoNotes");
+  updateModal.classList.remove("hidden");
+}
+
+async function runUpdateCheck(manual: boolean) {
+  if (manual) {
+    aboutUpdateMsg.textContent = t("updateChecking");
+    aboutUpdateMsg.classList.remove("hidden");
+  }
+  try {
+    const info = await checkForUpdates();
+    if (info) {
+      availableUpdate = info;
+      updatePillText.textContent = `${t("updateAvailablePill")} v${info.latestVersion}`;
+      btnUpdatePill.classList.remove("hidden");
+      if (manual) {
+        aboutModal.classList.add("hidden");
+        aboutUpdateMsg.classList.add("hidden");
+        openUpdateModal(info);
+      }
+    } else if (manual) {
+      aboutUpdateMsg.textContent = t("updateUpToDate");
+      aboutUpdateMsg.classList.remove("hidden");
+    }
+  } catch {
+    if (manual) {
+      aboutUpdateMsg.textContent = t("updateError");
+      aboutUpdateMsg.classList.remove("hidden");
+    }
   }
 }
 
@@ -538,13 +587,25 @@ function bindEvents() {
     invoke("open_external_url", { url: "https://www.tomodachi.cl" })
   );
   btnLinkPrivacy.addEventListener("click", () =>
-    invoke("open_external_url", {
-      url: "https://github.com/setorox/trueprint/blob/main/PRIVACY.md",
-    })
+    invoke("open_external_url", { url: PRIVACY_URL })
   );
   btnLinkGithub.addEventListener("click", () =>
-    invoke("open_external_url", { url: "https://github.com/setorox/trueprint" })
+    invoke("open_external_url", { url: GITHUB_REPO_URL })
   );
+  btnCheckUpdates.addEventListener("click", () => runUpdateCheck(true));
+  btnUpdatePill.addEventListener("click", () => {
+    if (availableUpdate) openUpdateModal(availableUpdate);
+  });
+  btnUpdateLater.addEventListener("click", () => updateModal.classList.add("hidden"));
+  updateModal.addEventListener("click", (e) => {
+    if (e.target === updateModal) updateModal.classList.add("hidden");
+  });
+  btnUpdateGithub.addEventListener("click", () => {
+    if (availableUpdate) invoke("open_external_url", { url: availableUpdate.releaseUrl });
+  });
+  btnUpdateDownload.addEventListener("click", () => {
+    if (availableUpdate) invoke("open_external_url", { url: availableUpdate.downloadUrl });
+  });
   btnRefreshPrinters.addEventListener("click", loadPrinters);
   btnLoadIcc.addEventListener("click", pickCustomIccFile);
   btnPrint.addEventListener("click", handlePrint);
@@ -673,6 +734,9 @@ async function init() {
   if (initialFile) {
     await loadImagePath(initialFile);
   }
+
+  // Silent background check for newer GitHub Releases
+  void runUpdateCheck(false);
 }
 
 init();

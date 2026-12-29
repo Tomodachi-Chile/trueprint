@@ -23,7 +23,7 @@ Esto compila `trueprint.exe` + `trueprint_shell.dll` (menú moderno de Windows 1
 1. Crea un envío (**Start your submission**).
 2. En **Packages**, sube `msix\TruePrint_0.2.0.0_x64.msix`.
 3. En **Properties → Privacy policy URL**, pega:
-   `https://github.com/setorox/trueprint/blob/main/PRIVACY.md`
+   `https://github.com/Tomodachi-Chile/trueprint/blob/main/PRIVACY.md`
 4. En **Store listings**, agrega español (`es`) e inglés (`en`), el ícono `msix\Assets\StoreListingIcon300x300.png` y 2–3 capturas de pantalla de TruePrint.
 5. En **Notes for certification**, puedes poner:
    *"TruePrint is a local color-managed illustration printing utility using LittleCMS and Win32 printing APIs. It uses runFullTrust to communicate with local printer drivers and system ICC profiles, and includes a Windows 11 File Explorer context menu extension (IExplorerCommand)."*

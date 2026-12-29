@@ -607,6 +607,13 @@ input[type="range"] {
   color: #fff;
 }
 
+.about-tomodachi-logo {
+  width: 130px;
+  height: auto;
+  margin-bottom: 6px;
+  display: block;
+}
+
 .about-website {
   margin-top: 4px;
   background: none;
@@ -640,6 +647,74 @@ input[type="range"] {
 .modal-close-btn {
   margin-top: 10px;
   min-width: 120px;
+}
+
+.btn-update {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(34, 197, 94, 0.55);
+  background: rgba(34, 197, 94, 0.18);
+  color: #86efac;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms ease;
+}
+
+.btn-update:hover {
+  background: rgba(34, 197, 94, 0.3);
+}
+
+.about-update-msg {
+  font-size: 11.5px;
+  color: #93c5fd;
+  margin-top: 4px;
+}
+
+.update-card {
+  width: 460px;
+  max-width: 92vw;
+  text-align: left;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.update-card h2,
+.update-card .about-version {
+  align-self: center;
+}
+
+.update-notes-label {
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  font-weight: 700;
+  margin-top: 4px;
+}
+
+.update-notes-body {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  max-height: 220px;
+  overflow-y: auto;
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
+.update-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
 }
 
 .hidden {
