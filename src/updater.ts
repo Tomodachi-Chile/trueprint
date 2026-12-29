@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 
-export const APP_VERSION = "0.3.5";
+export const APP_VERSION = "0.3.6";
 export const GITHUB_REPO = "Tomodachi-Chile/trueprint";
 export const GITHUB_REPO_URL = `https://github.com/${GITHUB_REPO}`;
 export const PRIVACY_URL = `${GITHUB_REPO_URL}/blob/main/PRIVACY.md`;

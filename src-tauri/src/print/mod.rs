@@ -76,7 +76,10 @@ pub struct PrintJobSettings {
     pub scale_mode: String,
     pub copies: i16,
     /// Color management
+    /// "auto" (convert source ICC -> sRGB via LittleCMS, keep printer paper ink curve)
+    /// "paper-icc" (convert source ICC -> custom paper ICC, disable driver color management)
     pub color_managed_by_app: bool,
+    pub disable_driver_color_mgmt: bool,
     /// "embedded" | "srgb" | "display-p3" | "adobe-rgb"
     pub source_profile_override: String,
     pub target_icc_path: Option<String>,

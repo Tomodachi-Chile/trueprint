@@ -192,9 +192,12 @@
               <span class="pill-lcms">LittleCMS</span>
             </div>
 
-            <label class="switch-row">
-              <input type="checkbox" id="chk-color-managed" checked />
-              <span data-i18n="colorManagedByApp">TruePrint gestiona el color (desactiva ICM doble)</span>
+            <label class="field">
+              <span data-i18n="colorMgmtMode">Modo de gestión</span>
+              <select id="sel-color-mgmt">
+                <option value="auto" data-i18n="colorMgmtAuto">Automático (Color fiel + tintas del papel)</option>
+                <option value="paper-icc" data-i18n="colorMgmtPaperIcc">Perfil ICC de papel (Avanzado)</option>
+              </select>
             </label>
 
             <div id="icc-controls">
@@ -208,7 +211,7 @@
                 </select>
               </label>
 
-              <label class="field">
+              <label class="field hidden" id="target-icc-field">
                 <div class="label-inline">
                   <span data-i18n="targetIcc">Perfil ICC impresora / papel</span>
                   <button id="btn-load-icc" class="btn-link" data-i18n="loadIcc">+ Cargar .icc</button>
@@ -261,7 +264,7 @@
           </span>
         </div>
         <h2 id="about-title">TruePrint</h2>
-        <div class="about-version">v0.3.5</div>
+        <div class="about-version">v0.3.6</div>
         <p class="about-subtitle" data-i18n="aboutSubtitle">
           Impresión con gestión de color ICC real para ilustraciones
         </p>

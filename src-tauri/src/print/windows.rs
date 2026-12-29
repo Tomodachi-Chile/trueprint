@@ -750,9 +750,10 @@ pub fn print_rgb_image(
         dm.dmFields |= DM_COPIES;
         dm.Anonymous1.Anonymous1.dmCopies = settings.copies.clamp(1, 99);
 
-        // CRITICAL: Disable Windows ICM when TruePrint already converted the colors via LittleCMS
-        // to prevent double color profiling (the #1 cause of shifted tones on Windows!).
-        if settings.color_managed_by_app {
+        // Only disable Windows GDI ICM when using a dedicated paper ICC profile ("paper-icc" mode).
+        // In "auto" mode, TruePrint converts Display P3 / Adobe RGB -> accurate sRGB via LittleCMS
+        // while keeping the printer driver's paper-specific ink density curve (deep blacks & vivid reds!).
+        if settings.disable_driver_color_mgmt {
             dm.dmFields |= DM_ICMMETHOD;
             dm.dmICMMethod = DMICMMETHOD_NONE;
         }
@@ -769,13 +770,14 @@ pub fn print_rgb_image(
         );
         ClosePrinter(h_printer);
 
-        // Apply universal PrintTicket overrides (psk:PageBorderless + psk:PageColorManagement=None)
-        // directly into the private driver DEVMODE of Canon/Epson/HP/Brother printers!
+        // Apply universal PrintTicket overrides:
+        // - Always apply psk:PageBorderless for Canon/Epson/HP/Brother
+        // - Only set psk:PageColorManagement=None when a dedicated paper ICC profile is used
         if let Some(pt_devmode) = apply_print_ticket_overrides(
             &settings.printer_name,
             &final_devmode,
             settings.borderless,
-            settings.color_managed_by_app,
+            settings.disable_driver_color_mgmt,
         ) {
             final_devmode = pt_devmode;
         }

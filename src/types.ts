@@ -87,6 +87,7 @@ export interface PrintJobSettings {
   scaleMode: "fit" | "fill" | "actual";
   copies: number;
   colorManagedByApp: boolean;
+  disableDriverColorMgmt: boolean;
   sourceProfileOverride: string;
   targetIccPath: string | null;
   renderingIntent: RenderingIntentOption;

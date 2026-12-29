@@ -110,8 +110,8 @@ const inpMargin = $<HTMLInputElement>("inp-margin");
 const marginValLabel = $<HTMLSpanElement>("margin-val-label");
 const marginField = $<HTMLLabelElement>("margin-field");
 
-const chkColorManaged = $<HTMLInputElement>("chk-color-managed");
-const iccControls = $<HTMLDivElement>("icc-controls");
+const selColorMgmt = $<HTMLSelectElement>("sel-color-mgmt");
+const targetIccField = $<HTMLLabelElement>("target-icc-field");
 const selSourceProfile = $<HTMLSelectElement>("sel-source-profile");
 const selTargetIcc = $<HTMLSelectElement>("sel-target-icc");
 const selIntent = $<HTMLSelectElement>("sel-intent");
@@ -356,14 +356,15 @@ async function refreshColorPreview() {
   if (!currentImage) return;
   const seq = ++previewRequestSeq;
 
-  const targetIcc = selTargetIcc.value || null;
+  const isPaperIccMode = selColorMgmt.value === "paper-icc";
+  const targetIcc = isPaperIccMode ? (selTargetIcc.value || null) : null;
   const req: PreviewRequest = {
     sourceProfileOverride: selSourceProfile.value,
     targetIccPath: targetIcc,
     renderingIntent: selIntent.value as RenderingIntentOption,
     blackPointCompensation: chkBpc.checked,
-    softProof: chkSoftProof.checked && chkColorManaged.checked,
-    gamutWarning: chkGamutWarning.checked && chkSoftProof.checked && chkColorManaged.checked,
+    softProof: chkSoftProof.checked && isPaperIccMode,
+    gamutWarning: chkGamutWarning.checked && chkSoftProof.checked && isPaperIccMode,
     grayscale: selColorMode.value === "grayscale",
   };
 
@@ -649,7 +650,8 @@ function openConfirmPrintModal() {
     ? `${t("borderlessTag")} · ${selectedOptionText(selScaleMode)}`
     : `${t("marginTag")} ${inpMargin.value} mm · ${selectedOptionText(selScaleMode)}`;
   const qualityText = `${selectedOptionText(selQuality)} · ${selectedOptionText(selColorMode)}`;
-  const iccText = chkColorManaged.checked
+  const isPaperIccMode = selColorMgmt.value === "paper-icc";
+  const iccText = isPaperIccMode
     ? `${selectedOptionText(selTargetIcc)} (${selectedOptionText(selIntent).split(" ")[0]})`
     : t("confirmIccDriver");
 
@@ -672,6 +674,7 @@ async function handlePrint() {
   btnPrint.textContent = t("printingBtn");
   showStatus(t("printingStatus"), "info");
 
+  const isPaperIccMode = selColorMgmt.value === "paper-icc";
   const settings: PrintJobSettings = {
     printerName: selPrinter.value,
     paperSizeId: selPaperSize.value ? Number(selPaperSize.value) : null,
@@ -685,9 +688,10 @@ async function handlePrint() {
     marginMm: chkBorderless.checked ? 0 : Number(inpMargin.value),
     scaleMode: selScaleMode.value as "fit" | "fill" | "actual",
     copies: Math.max(1, Math.min(99, Number(inpCopies.value) || 1)),
-    colorManagedByApp: chkColorManaged.checked,
+    colorManagedByApp: true,
+    disableDriverColorMgmt: isPaperIccMode && Boolean(selTargetIcc.value),
     sourceProfileOverride: selSourceProfile.value,
-    targetIccPath: selTargetIcc.value || null,
+    targetIccPath: isPaperIccMode ? (selTargetIcc.value || null) : null,
     renderingIntent: selIntent.value as RenderingIntentOption,
     blackPointCompensation: chkBpc.checked,
   };
@@ -815,8 +819,9 @@ function bindEvents() {
     updatePaperLayoutPreview();
   });
 
-  chkColorManaged.addEventListener("change", () => {
-    iccControls.classList.toggle("disabled-block", !chkColorManaged.checked);
+  selColorMgmt.addEventListener("change", () => {
+    const isPaperIccMode = selColorMgmt.value === "paper-icc";
+    targetIccField.classList.toggle("hidden", !isPaperIccMode);
     refreshColorPreview();
   });
 
