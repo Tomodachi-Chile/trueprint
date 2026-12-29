@@ -8,14 +8,14 @@ use std::os::windows::ffi::OsStrExt;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::POINT;
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateDCW, CreateICW, DeleteDC, GetDeviceCaps, SetStretchBltMode, StretchDIBits, BITMAPINFO,
-    BITMAPINFOHEADER, BI_RGB, DEVMODEW, DIB_RGB_COLORS, DMCOLOR_COLOR, DMCOLOR_MONOCHROME,
-    DMDUP_HORIZONTAL, DMDUP_SIMPLEX, DMDUP_VERTICAL, DMICMMETHOD_NONE, DMMEDIA_GLOSSY,
-    DMMEDIA_STANDARD, DMMEDIA_TRANSPARENCY, DMORIENT_LANDSCAPE, DMORIENT_PORTRAIT, DMRES_DRAFT,
-    DMRES_HIGH, DMRES_LOW, DMRES_MEDIUM, DM_COLOR, DM_COPIES, DM_DEFAULTSOURCE, DM_DUPLEX,
-    DM_ICMMETHOD, DM_IN_BUFFER, DM_IN_PROMPT, DM_MEDIATYPE, DM_ORIENTATION, DM_OUT_BUFFER,
-    DM_PAPERSIZE, DM_PRINTQUALITY, DM_YRESOLUTION, HALFTONE, HORZRES, LOGPIXELSX, LOGPIXELSY,
-    PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH, SRCCOPY, VERTRES,
+    CreateDCW, CreateICW, DeleteDC, GetDeviceCaps, SetBrushOrgEx, SetStretchBltMode, StretchDIBits,
+    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DEVMODEW, DIB_RGB_COLORS, DMCOLOR_MONOCHROME,
+    DMDUP_HORIZONTAL, DMDUP_VERTICAL, DMICMMETHOD_NONE, DMMEDIA_GLOSSY, DMMEDIA_STANDARD,
+    DMMEDIA_TRANSPARENCY, DMORIENT_LANDSCAPE, DMORIENT_PORTRAIT, DMRES_DRAFT, DMRES_HIGH,
+    DMRES_LOW, DMRES_MEDIUM, DM_COLOR, DM_COPIES, DM_DEFAULTSOURCE, DM_DUPLEX, DM_ICMMETHOD,
+    DM_IN_BUFFER, DM_IN_PROMPT, DM_MEDIATYPE, DM_ORIENTATION, DM_OUT_BUFFER, DM_PAPERSIZE,
+    DM_PRINTQUALITY, DM_YRESOLUTION, HALFTONE, HORZRES, LOGPIXELSX, LOGPIXELSY, PHYSICALHEIGHT,
+    PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH, SRCCOPY, VERTRES,
 };
 use windows_sys::Win32::Graphics::Printing::{
     ClosePrinter, DocumentPropertiesW, EnumPrintersW, GetDefaultPrinterW, OpenPrinterW,
@@ -587,22 +587,26 @@ pub fn print_rgb_image(
             dm.Anonymous1.Anonymous1.dmDefaultSource = bin_id;
         }
 
-        // Print quality (preset or explicit DPI)
+        // Print quality: only touch dmPrintQuality when explicitly requested.
+        // CRITICAL for Epson/Canon drivers: when setting a negative DMRES_* preset,
+        // DM_YRESOLUTION MUST be cleared from dmFields or the driver rejects the DEVMODE
+        // and feeds blank pages!
         match settings.print_quality.as_str() {
+            "driver" | "" => {}
             "high" => {
-                dm.dmFields |= DM_PRINTQUALITY;
+                dm.dmFields = (dm.dmFields & !DM_YRESOLUTION) | DM_PRINTQUALITY;
                 dm.Anonymous1.Anonymous1.dmPrintQuality = DMRES_HIGH as i16;
             }
             "medium" => {
-                dm.dmFields |= DM_PRINTQUALITY;
+                dm.dmFields = (dm.dmFields & !DM_YRESOLUTION) | DM_PRINTQUALITY;
                 dm.Anonymous1.Anonymous1.dmPrintQuality = DMRES_MEDIUM as i16;
             }
             "low" => {
-                dm.dmFields |= DM_PRINTQUALITY;
+                dm.dmFields = (dm.dmFields & !DM_YRESOLUTION) | DM_PRINTQUALITY;
                 dm.Anonymous1.Anonymous1.dmPrintQuality = DMRES_LOW as i16;
             }
             "draft" => {
-                dm.dmFields |= DM_PRINTQUALITY;
+                dm.dmFields = (dm.dmFields & !DM_YRESOLUTION) | DM_PRINTQUALITY;
                 dm.Anonymous1.Anonymous1.dmPrintQuality = DMRES_DRAFT as i16;
             }
             other => {
@@ -616,15 +620,13 @@ pub fn print_rgb_image(
             }
         }
 
-        // Color vs. Monochrome / Grayscale
-        dm.dmFields |= DM_COLOR;
-        dm.dmColor = if settings.color_mode == "grayscale" {
-            DMCOLOR_MONOCHROME as i16
-        } else {
-            DMCOLOR_COLOR as i16
-        };
+        // Only override DM_COLOR when Monochrome/Grayscale is explicitly requested
+        if settings.color_mode == "grayscale" {
+            dm.dmFields |= DM_COLOR;
+            dm.dmColor = DMCOLOR_MONOCHROME as i16;
+        }
 
-        // Duplex (doble cara)
+        // Only override DM_DUPLEX when two-sided printing is explicitly requested
         match settings.duplex.as_str() {
             "vertical" => {
                 dm.dmFields |= DM_DUPLEX;
@@ -634,10 +636,7 @@ pub fn print_rgb_image(
                 dm.dmFields |= DM_DUPLEX;
                 dm.dmDuplex = DMDUP_HORIZONTAL as i16;
             }
-            _ => {
-                dm.dmFields |= DM_DUPLEX;
-                dm.dmDuplex = DMDUP_SIMPLEX as i16;
-            }
+            _ => {}
         }
 
         let want_landscape = match settings.orientation.as_str() {
@@ -807,6 +806,7 @@ pub fn print_rgb_image(
         }
 
         SetStretchBltMode(hdc, HALFTONE as i32);
+        SetBrushOrgEx(hdc, 0, 0, null_mut());
 
         let scanlines = StretchDIBits(
             hdc,

@@ -361,9 +361,10 @@ async function loadPrinterCapabilities(printerName: string) {
     }
 
     // Quality presets + exact printer DPIs
-    const prevQuality = selQuality.value || "high";
+    const prevQuality = selQuality.value || "driver";
     selQuality.innerHTML = "";
     const presets: Array<[string, string]> = [
+      ["driver", t("qualityDriver")],
       ["high", t("qualityHigh")],
       ["medium", t("qualityMedium")],
       ["draft", t("qualityDraft")],
@@ -382,7 +383,7 @@ async function loadPrinterCapabilities(printerName: string) {
     }
     selQuality.value = Array.from(selQuality.options).some((o) => o.value === prevQuality)
       ? prevQuality
-      : "high";
+      : "driver";
 
     // Default margin
     const defMargin = Math.min(30, Math.max(0, Math.round(caps.defaultMarginMm)));
@@ -477,7 +478,7 @@ async function handlePrint() {
     paperSizeId: selPaperSize.value ? Number(selPaperSize.value) : null,
     mediaTypeId: selMediaType.value ? Number(selMediaType.value) : null,
     paperBinId: selPaperBin.value ? Number(selPaperBin.value) : null,
-    printQuality: selQuality.value || "high",
+    printQuality: selQuality.value || "driver",
     colorMode: selColorMode.value as "color" | "grayscale",
     duplex: selDuplex.value as "simplex" | "vertical" | "horizontal",
     orientation: selOrientation.value as "auto" | "portrait" | "landscape",
