@@ -474,18 +474,22 @@ pub fn open_driver_properties(
     }
 }
 
-/// Convert an RgbImage into a Windows 24-bit BGR bottom-up DIB buffer (4-byte stride aligned).
-fn rgb_to_bgr_dib(img: &RgbImage) -> Vec<u8> {
-    let (w, h) = img.dimensions();
+/// Convert a horizontal band `[y_start..y_end)` of an RgbImage into a Windows 24-bit BGR
+/// bottom-up DIB buffer (4-byte stride aligned) to stream smoothly to network printers.
+fn rgb_band_to_bgr_dib(img: &RgbImage, y_start: u32, y_end: u32) -> Vec<u8> {
+    let (w, _total_h) = img.dimensions();
+    let band_h = (y_end - y_start) as usize;
     let row_bytes = (w as usize) * 3;
     let stride = (row_bytes + 3) & !3;
-    let mut buf = vec![0u8; stride * (h as usize)];
+    let mut buf = vec![0u8; stride * band_h];
+    let src_raw = img.as_raw();
 
-    for y in 0..h {
-        let src_row_offset = (y as usize) * row_bytes;
-        let dst_y = (h - 1 - y) as usize;
+    for local_y in 0..band_h {
+        let src_y = (y_start as usize) + local_y;
+        let src_row_offset = src_y * row_bytes;
+        // Positive biHeight = bottom-up DIB within this band
+        let dst_y = band_h - 1 - local_y;
         let dst_row_offset = dst_y * stride;
-        let src_raw = img.as_raw();
         for x in 0..(w as usize) {
             let si = src_row_offset + x * 3;
             let di = dst_row_offset + x * 3;
@@ -750,11 +754,15 @@ pub fn print_rgb_image(
             }
         };
 
-        // High-quality Lanczos3 resampling if the source image is larger than destination pixels
-        // (or cap at 4800px on longest side to keep spool memory sane while preserving 600 DPI detail)
+        // Optimal 360 PPI raster cap for inkjet illustrations: visually identical to 600+ PPI
+        // on Epson/Canon/HP drivers, while cutting Wi-Fi / network spool size by 3-4x!
         let (pw, ph) = prepared_img.dimensions();
-        let max_send_w = (dst_w as u32).min(4800).max(1);
-        let max_send_h = (dst_h as u32).min(4800).max(1);
+        let target_ppi = 360.0_f64;
+        let ppi_cap_w = ((dst_w as f64 / dpi_x as f64) * target_ppi).round().max(1.0) as u32;
+        let ppi_cap_h = ((dst_h as f64 / dpi_y as f64) * target_ppi).round().max(1.0) as u32;
+        let max_send_w = (dst_w as u32).min(ppi_cap_w).min(4200).max(1);
+        let max_send_h = (dst_h as u32).min(ppi_cap_h).min(4200).max(1);
+
         let send_img = if pw > max_send_w || ph > max_send_h {
             image::imageops::resize(&prepared_img, max_send_w, max_send_h, FilterType::Lanczos3)
         } else {
@@ -762,22 +770,6 @@ pub fn print_rgb_image(
         };
 
         let (sw, sh) = send_img.dimensions();
-        let dib_bytes = rgb_to_bgr_dib(&send_img);
-
-        let mut bmi: BITMAPINFO = std::mem::zeroed();
-        bmi.bmiHeader = BITMAPINFOHEADER {
-            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: sw as i32,
-            biHeight: sh as i32, // Positive = bottom-up DIB
-            biPlanes: 1,
-            biBitCount: 24,
-            biCompression: BI_RGB,
-            biSizeImage: dib_bytes.len() as u32,
-            biXPelsPerMeter: 0,
-            biYPelsPerMeter: 0,
-            biClrUsed: 0,
-            biClrImportant: 0,
-        };
 
         let wide_doc = to_wide(&format!("TruePrint - {doc_name}"));
         let doc_info = DOCINFOW {
@@ -801,35 +793,81 @@ pub fn print_rgb_image(
 
         SetStretchBltMode(hdc, HALFTONE as i32);
 
-        let scanlines = StretchDIBits(
-            hdc,
-            dst_x,
-            dst_y,
-            dst_w,
-            dst_h,
-            0,
-            0,
-            sw as i32,
-            sh as i32,
-            dib_bytes.as_ptr() as *const _,
-            &bmi,
-            DIB_RGB_COLORS,
-            SRCCOPY,
-        );
+        // Stream the image in horizontal bands of 256 rows (~2-3 MB per band)
+        // instead of one giant uncompressed DIB so network/Wi-Fi printers never stall mid-page.
+        const BAND_ROWS: u32 = 256;
+        let mut y0: u32 = 0;
+        let mut band_err: Option<String> = None;
 
-        EndPage(hdc);
-        EndDoc(hdc);
+        while y0 < sh {
+            let y1 = (y0 + BAND_ROWS).min(sh);
+            let band_h = y1 - y0;
+            let dib_bytes = rgb_band_to_bgr_dib(&send_img, y0, y1);
+
+            let mut bmi: BITMAPINFO = std::mem::zeroed();
+            bmi.bmiHeader = BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: sw as i32,
+                biHeight: band_h as i32, // Positive = bottom-up DIB
+                biPlanes: 1,
+                biBitCount: 24,
+                biCompression: BI_RGB,
+                biSizeImage: dib_bytes.len() as u32,
+                biXPelsPerMeter: 0,
+                biYPelsPerMeter: 0,
+                biClrUsed: 0,
+                biClrImportant: 0,
+            };
+
+            // Exact seam-free integer mapping into destination rectangle
+            let band_dst_y0 = dst_y + ((y0 as i64 * dst_h as i64) / sh as i64) as i32;
+            let band_dst_y1 = dst_y + ((y1 as i64 * dst_h as i64) / sh as i64) as i32;
+            let band_dst_h = (band_dst_y1 - band_dst_y0).max(1);
+
+            let scanlines = StretchDIBits(
+                hdc,
+                dst_x,
+                band_dst_y0,
+                dst_w,
+                band_dst_h,
+                0,
+                0,
+                sw as i32,
+                band_h as i32,
+                dib_bytes.as_ptr() as *const _,
+                &bmi,
+                DIB_RGB_COLORS,
+                SRCCOPY,
+            );
+
+            if scanlines == 0 {
+                band_err = Some(format!(
+                    "Error al enviar banda de impresión (filas {y0}–{y1}). Revisa la conexión con la impresora."
+                ));
+                break;
+            }
+            y0 = y1;
+        }
+
+        let end_page_ok = EndPage(hdc) > 0;
+        let end_doc_ok = EndDoc(hdc) > 0;
         DeleteDC(hdc);
 
-        if scanlines == 0 {
-            return Err("Error al transferir los píxeles de la imagen a la impresora.".to_string());
+        if let Some(err) = band_err {
+            return Err(err);
+        }
+        if !end_page_ok || !end_doc_ok {
+            return Err(
+                "El spooler de Windows reportó un error al finalizar la página. Verifica la conexión Wi-Fi/red de la impresora."
+                    .to_string(),
+            );
         }
 
         Ok(PrintResult {
             success: true,
             message: format!(
-                "Trabajo enviado a '{}' ({}×{} DPI).",
-                settings.printer_name, dpi_x, dpi_y
+                "Trabajo enviado a '{}' ({}×{} DPI, raster {}×{} px en bandas).",
+                settings.printer_name, dpi_x, dpi_y, sw, sh
             ),
             job_dpi: (dpi_x, dpi_y),
         })
