@@ -26,6 +26,7 @@ pub struct PreviewRequest {
     pub black_point_compensation: bool,
     pub soft_proof: bool,
     pub gamut_warning: bool,
+    pub grayscale: bool,
 }
 
 #[tauri::command]
@@ -92,6 +93,7 @@ fn render_preview(req: PreviewRequest, state: State<AppState>) -> Result<String,
         req.black_point_compensation,
         req.soft_proof,
         req.gamut_warning,
+        req.grayscale,
     )
 }
 
@@ -138,6 +140,7 @@ fn print_current_image(
         )
     };
 
+    let grayscale = settings.color_mode == "grayscale";
     let final_rgb = if settings.color_managed_by_app {
         color::transform_rgb_for_print(
             &rgb,
@@ -146,7 +149,17 @@ fn print_current_image(
             settings.target_icc_path.as_deref(),
             settings.rendering_intent,
             settings.black_point_compensation,
+            grayscale,
         )?
+    } else if grayscale {
+        let mut raw = rgb.into_raw();
+        color::convert_rgb_bytes_to_grayscale(&mut raw);
+        let (w, h) = (
+            state.current_image.lock().ok().and_then(|g| g.as_ref().map(|i| i.width)).unwrap_or(1),
+            state.current_image.lock().ok().and_then(|g| g.as_ref().map(|i| i.height)).unwrap_or(1),
+        );
+        image::RgbImage::from_raw(w, h, raw)
+            .ok_or_else(|| "Error convirtiendo imagen a blanco y negro".to_string())?
     } else {
         rgb
     };

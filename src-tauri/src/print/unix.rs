@@ -22,6 +22,8 @@ pub fn get_printer_capabilities(printer_name: &str) -> Result<PrinterCapabilitie
             },
         ],
         media_types: vec![],
+        paper_bins: vec![],
+        supports_duplex: false,
         resolutions_dpi: vec![300, 600],
         associated_icc_profiles: vec![],
         default_margin_mm: 5.0,

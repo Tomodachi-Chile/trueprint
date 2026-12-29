@@ -42,8 +42,16 @@ const btnPrint = $<HTMLButtonElement>("btn-print");
 
 const selPrinter = $<HTMLSelectElement>("sel-printer");
 const inpCopies = $<HTMLInputElement>("inp-copies");
+const btnCopiesDec = $<HTMLButtonElement>("btn-copies-dec");
+const btnCopiesInc = $<HTMLButtonElement>("btn-copies-inc");
+const selColorMode = $<HTMLSelectElement>("sel-color-mode");
+const selQuality = $<HTMLSelectElement>("sel-quality");
 const selPaperSize = $<HTMLSelectElement>("sel-paper-size");
 const selMediaType = $<HTMLSelectElement>("sel-media-type");
+const binField = $<HTMLLabelElement>("bin-field");
+const selPaperBin = $<HTMLSelectElement>("sel-paper-bin");
+const duplexField = $<HTMLLabelElement>("duplex-field");
+const selDuplex = $<HTMLSelectElement>("sel-duplex");
 const selOrientation = $<HTMLSelectElement>("sel-orientation");
 const selScaleMode = $<HTMLSelectElement>("sel-scale-mode");
 const chkBorderless = $<HTMLInputElement>("chk-borderless");
@@ -167,6 +175,7 @@ async function refreshColorPreview() {
     blackPointCompensation: chkBpc.checked,
     softProof: chkSoftProof.checked && chkColorManaged.checked,
     gamutWarning: chkGamutWarning.checked && chkSoftProof.checked && chkColorManaged.checked,
+    grayscale: selColorMode.value === "grayscale",
   };
 
   try {
@@ -278,6 +287,54 @@ async function loadPrinterCapabilities(printerName: string) {
       selMediaType.appendChild(opt);
     }
 
+    // Paper bins / trays
+    selPaperBin.innerHTML = "";
+    const autoBin = document.createElement("option");
+    autoBin.value = "";
+    autoBin.textContent = "Automática (driver)";
+    selPaperBin.appendChild(autoBin);
+    if (caps.paperBins.length > 0) {
+      binField.classList.remove("hidden");
+      for (const bin of caps.paperBins) {
+        const opt = document.createElement("option");
+        opt.value = String(bin.id);
+        opt.textContent = bin.name;
+        selPaperBin.appendChild(opt);
+      }
+    } else {
+      binField.classList.add("hidden");
+    }
+
+    // Duplex support
+    duplexField.classList.toggle("hidden", !caps.supportsDuplex);
+    if (!caps.supportsDuplex) {
+      selDuplex.value = "simplex";
+    }
+
+    // Quality presets + exact printer DPIs
+    const prevQuality = selQuality.value || "high";
+    selQuality.innerHTML = "";
+    const presets: Array<[string, string]> = [
+      ["high", "Alta (Foto / Ilustración)"],
+      ["medium", "Normal (Estándar)"],
+      ["draft", "Borrador (Rápida)"],
+    ];
+    for (const [val, label] of presets) {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = label;
+      selQuality.appendChild(opt);
+    }
+    for (const dpi of caps.resolutionsDpi) {
+      const opt = document.createElement("option");
+      opt.value = String(dpi);
+      opt.textContent = `${dpi} DPI (nativo)`;
+      selQuality.appendChild(opt);
+    }
+    selQuality.value = Array.from(selQuality.options).some((o) => o.value === prevQuality)
+      ? prevQuality
+      : "high";
+
     // Default margin
     const defMargin = Math.min(30, Math.max(0, Math.round(caps.defaultMarginMm)));
     inpMargin.value = String(defMargin);
@@ -370,6 +427,10 @@ async function handlePrint() {
     printerName: selPrinter.value,
     paperSizeId: selPaperSize.value ? Number(selPaperSize.value) : null,
     mediaTypeId: selMediaType.value ? Number(selMediaType.value) : null,
+    paperBinId: selPaperBin.value ? Number(selPaperBin.value) : null,
+    printQuality: selQuality.value || "high",
+    colorMode: selColorMode.value as "color" | "grayscale",
+    duplex: selDuplex.value as "simplex" | "vertical" | "horizontal",
     orientation: selOrientation.value as "auto" | "portrait" | "landscape",
     borderless: chkBorderless.checked,
     marginMm: chkBorderless.checked ? 0 : Number(inpMargin.value),
@@ -399,6 +460,16 @@ function bindEvents() {
   btnRefreshPrinters.addEventListener("click", loadPrinters);
   btnLoadIcc.addEventListener("click", pickCustomIccFile);
   btnPrint.addEventListener("click", handlePrint);
+
+  btnCopiesDec.addEventListener("click", () => {
+    const val = Math.max(1, (Number(inpCopies.value) || 1) - 1);
+    inpCopies.value = String(val);
+  });
+  btnCopiesInc.addEventListener("click", () => {
+    const val = Math.min(99, (Number(inpCopies.value) || 1) + 1);
+    inpCopies.value = String(val);
+  });
+  selColorMode.addEventListener("change", refreshColorPreview);
 
   selPrinter.addEventListener("change", () => {
     if (selPrinter.value) {

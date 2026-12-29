@@ -1,4 +1,7 @@
-use super::{MediaTypeInfo, PaperSizeInfo, PrintJobSettings, PrintResult, PrinterCapabilities, PrinterInfo};
+use super::{
+    MediaTypeInfo, PaperBinInfo, PaperSizeInfo, PrintJobSettings, PrintResult, PrinterCapabilities,
+    PrinterInfo,
+};
 use image::{imageops::FilterType, RgbImage};
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
@@ -6,9 +9,12 @@ use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::POINT;
 use windows_sys::Win32::Graphics::Gdi::{
     CreateDCW, CreateICW, DeleteDC, GetDeviceCaps, SetStretchBltMode, StretchDIBits, BITMAPINFO,
-    BITMAPINFOHEADER, BI_RGB, DEVMODEW, DIB_RGB_COLORS, DMICMMETHOD_NONE, DMORIENT_LANDSCAPE,
-    DMORIENT_PORTRAIT, DM_COPIES, DM_ICMMETHOD, DM_IN_BUFFER, DM_IN_PROMPT, DM_MEDIATYPE,
-    DM_ORIENTATION, DM_OUT_BUFFER, DM_PAPERSIZE, HALFTONE, HORZRES, LOGPIXELSX, LOGPIXELSY,
+    BITMAPINFOHEADER, BI_RGB, DEVMODEW, DIB_RGB_COLORS, DMCOLOR_COLOR, DMCOLOR_MONOCHROME,
+    DMDUP_HORIZONTAL, DMDUP_SIMPLEX, DMDUP_VERTICAL, DMICMMETHOD_NONE, DMMEDIA_GLOSSY,
+    DMMEDIA_STANDARD, DMMEDIA_TRANSPARENCY, DMORIENT_LANDSCAPE, DMORIENT_PORTRAIT, DMRES_DRAFT,
+    DMRES_HIGH, DMRES_LOW, DMRES_MEDIUM, DM_COLOR, DM_COPIES, DM_DEFAULTSOURCE, DM_DUPLEX,
+    DM_ICMMETHOD, DM_IN_BUFFER, DM_IN_PROMPT, DM_MEDIATYPE, DM_ORIENTATION, DM_OUT_BUFFER,
+    DM_PAPERSIZE, DM_PRINTQUALITY, DM_YRESOLUTION, HALFTONE, HORZRES, LOGPIXELSX, LOGPIXELSY,
     PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH, SRCCOPY, VERTRES,
 };
 use windows_sys::Win32::Graphics::Printing::{
@@ -16,8 +22,9 @@ use windows_sys::Win32::Graphics::Printing::{
     PRINTER_ENUM_CONNECTIONS, PRINTER_ENUM_LOCAL, PRINTER_INFO_2W,
 };
 use windows_sys::Win32::Storage::Xps::{
-    DeviceCapabilitiesW, EndDoc, EndPage, StartDocW, StartPage, DC_ENUMRESOLUTIONS,
-    DC_MEDIATYPENAMES, DC_MEDIATYPES, DC_PAPERNAMES, DC_PAPERS, DC_PAPERSIZE, DOCINFOW,
+    DeviceCapabilitiesW, EndDoc, EndPage, StartDocW, StartPage, DC_BINNAMES, DC_BINS, DC_DUPLEX,
+    DC_ENUMRESOLUTIONS, DC_MEDIATYPENAMES, DC_MEDIATYPES, DC_PAPERNAMES, DC_PAPERS, DC_PAPERSIZE,
+    DOCINFOW,
 };
 use windows_sys::Win32::UI::ColorSystem::{
     EnumColorProfilesW, ENUMTYPEW, ENUM_TYPE_VERSION, ET_DEVICENAME,
@@ -262,6 +269,68 @@ pub fn get_printer_capabilities(printer_name: &str) -> Result<PrinterCapabilitie
                 }
             }
         }
+        // Fallback standard Windows media types if driver didn't advertise custom names
+        if media_types.is_empty() {
+            media_types.push(MediaTypeInfo {
+                id: DMMEDIA_STANDARD,
+                name: "Papel normal (Estándar)".to_string(),
+            });
+            media_types.push(MediaTypeInfo {
+                id: DMMEDIA_GLOSSY,
+                name: "Papel fotográfico / Brillante (Glossy)".to_string(),
+            });
+            media_types.push(MediaTypeInfo {
+                id: DMMEDIA_TRANSPARENCY,
+                name: "Transparencia / Papel especial".to_string(),
+            });
+        }
+
+        // 2b. Paper bins / trays (Alimentación trasera, cassette, manual, etc.)
+        let mut paper_bins = Vec::new();
+        let count_bins = DeviceCapabilitiesW(
+            wide_printer.as_ptr(),
+            wide_port.as_ptr(),
+            DC_BINS as u16,
+            null_mut(),
+            null(),
+        );
+        if count_bins > 0 {
+            let n = count_bins as usize;
+            let mut ids = vec![0u16; n];
+            let mut names_buf = vec![0u16; n * 24];
+            DeviceCapabilitiesW(
+                wide_printer.as_ptr(),
+                wide_port.as_ptr(),
+                DC_BINS as u16,
+                ids.as_mut_ptr(),
+                null(),
+            );
+            DeviceCapabilitiesW(
+                wide_printer.as_ptr(),
+                wide_port.as_ptr(),
+                DC_BINNAMES as u16,
+                names_buf.as_mut_ptr(),
+                null(),
+            );
+            for i in 0..n {
+                let name = from_wide_fixed(&names_buf[i * 24..(i + 1) * 24]);
+                if !name.is_empty() {
+                    paper_bins.push(PaperBinInfo {
+                        id: ids[i] as i16,
+                        name,
+                    });
+                }
+            }
+        }
+
+        // 2c. Duplex support
+        let supports_duplex = DeviceCapabilitiesW(
+            wide_printer.as_ptr(),
+            wide_port.as_ptr(),
+            DC_DUPLEX as u16,
+            null_mut(),
+            null(),
+        ) == 1;
 
         // 3. Resolutions (DPI)
         let mut resolutions_dpi = Vec::new();
@@ -319,6 +388,8 @@ pub fn get_printer_capabilities(printer_name: &str) -> Result<PrinterCapabilitie
             printer_name: printer_name.to_string(),
             paper_sizes,
             media_types,
+            paper_bins,
+            supports_duplex,
             resolutions_dpi,
             associated_icc_profiles,
             default_margin_mm,
@@ -510,6 +581,63 @@ pub fn print_rgb_image(
         if let Some(media_id) = settings.media_type_id {
             dm.dmFields |= DM_MEDIATYPE;
             dm.dmMediaType = media_id;
+        }
+        if let Some(bin_id) = settings.paper_bin_id {
+            dm.dmFields |= DM_DEFAULTSOURCE;
+            dm.Anonymous1.Anonymous1.dmDefaultSource = bin_id;
+        }
+
+        // Print quality (preset or explicit DPI)
+        match settings.print_quality.as_str() {
+            "high" => {
+                dm.dmFields |= DM_PRINTQUALITY;
+                dm.Anonymous1.Anonymous1.dmPrintQuality = DMRES_HIGH as i16;
+            }
+            "medium" => {
+                dm.dmFields |= DM_PRINTQUALITY;
+                dm.Anonymous1.Anonymous1.dmPrintQuality = DMRES_MEDIUM as i16;
+            }
+            "low" => {
+                dm.dmFields |= DM_PRINTQUALITY;
+                dm.Anonymous1.Anonymous1.dmPrintQuality = DMRES_LOW as i16;
+            }
+            "draft" => {
+                dm.dmFields |= DM_PRINTQUALITY;
+                dm.Anonymous1.Anonymous1.dmPrintQuality = DMRES_DRAFT as i16;
+            }
+            other => {
+                if let Ok(dpi) = other.parse::<i16>() {
+                    if dpi > 0 {
+                        dm.dmFields |= DM_PRINTQUALITY | DM_YRESOLUTION;
+                        dm.Anonymous1.Anonymous1.dmPrintQuality = dpi;
+                        dm.dmYResolution = dpi;
+                    }
+                }
+            }
+        }
+
+        // Color vs. Monochrome / Grayscale
+        dm.dmFields |= DM_COLOR;
+        dm.dmColor = if settings.color_mode == "grayscale" {
+            DMCOLOR_MONOCHROME as i16
+        } else {
+            DMCOLOR_COLOR as i16
+        };
+
+        // Duplex (doble cara)
+        match settings.duplex.as_str() {
+            "vertical" => {
+                dm.dmFields |= DM_DUPLEX;
+                dm.dmDuplex = DMDUP_VERTICAL as i16;
+            }
+            "horizontal" => {
+                dm.dmFields |= DM_DUPLEX;
+                dm.dmDuplex = DMDUP_HORIZONTAL as i16;
+            }
+            _ => {
+                dm.dmFields |= DM_DUPLEX;
+                dm.dmDuplex = DMDUP_SIMPLEX as i16;
+            }
         }
 
         let want_landscape = match settings.orientation.as_str() {

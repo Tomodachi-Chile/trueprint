@@ -33,10 +33,19 @@ pub struct MediaTypeInfo {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PaperBinInfo {
+    pub id: i16,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PrinterCapabilities {
     pub printer_name: String,
     pub paper_sizes: Vec<PaperSizeInfo>,
     pub media_types: Vec<MediaTypeInfo>,
+    pub paper_bins: Vec<PaperBinInfo>,
+    pub supports_duplex: bool,
     pub resolutions_dpi: Vec<u32>,
     pub associated_icc_profiles: Vec<String>,
     pub default_margin_mm: f64,
@@ -52,6 +61,13 @@ pub struct PrintJobSettings {
     pub printer_name: String,
     pub paper_size_id: Option<i16>,
     pub media_type_id: Option<u32>,
+    pub paper_bin_id: Option<i16>,
+    /// "high" | "medium" | "low" | "draft" | "<dpi>" (e.g. "600")
+    pub print_quality: String,
+    /// "color" | "grayscale"
+    pub color_mode: String,
+    /// "simplex" | "vertical" | "horizontal"
+    pub duplex: String,
     /// "auto" | "portrait" | "landscape"
     pub orientation: String,
     pub borderless: bool,

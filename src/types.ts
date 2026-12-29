@@ -28,10 +28,17 @@ export interface MediaTypeInfo {
   name: string;
 }
 
+export interface PaperBinInfo {
+  id: number;
+  name: string;
+}
+
 export interface PrinterCapabilities {
   printerName: string;
   paperSizes: PaperSizeInfo[];
   mediaTypes: MediaTypeInfo[];
+  paperBins: PaperBinInfo[];
+  supportsDuplex: boolean;
   resolutionsDpi: number[];
   associatedIccProfiles: string[];
   defaultMarginMm: number;
@@ -61,12 +68,17 @@ export interface PreviewRequest {
   blackPointCompensation: boolean;
   softProof: boolean;
   gamutWarning: boolean;
+  grayscale: boolean;
 }
 
 export interface PrintJobSettings {
   printerName: string;
   paperSizeId: number | null;
   mediaTypeId: number | null;
+  paperBinId: number | null;
+  printQuality: string;
+  colorMode: "color" | "grayscale";
+  duplex: "simplex" | "vertical" | "horizontal";
   orientation: "auto" | "portrait" | "landscape";
   borderless: boolean;
   marginMm: number;

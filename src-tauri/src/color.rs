@@ -262,6 +262,18 @@ pub fn list_system_icc_profiles(printer_associated_paths: &[String]) -> Vec<IccP
     profiles
 }
 
+/// Convert RGB bytes in-place to perceptually accurate grayscale (Rec. 709 luminance).
+pub fn convert_rgb_bytes_to_grayscale(bytes: &mut [u8]) {
+    for chunk in bytes.chunks_exact_mut(3) {
+        let luma = (0.2126 * chunk[0] as f32 + 0.7152 * chunk[1] as f32 + 0.0722 * chunk[2] as f32)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        chunk[0] = luma;
+        chunk[1] = luma;
+        chunk[2] = luma;
+    }
+}
+
 /// Convert an 8-bit RGB image using LittleCMS for accurate color-managed printing.
 pub fn transform_rgb_for_print(
     src_img: &RgbImage,
@@ -270,6 +282,7 @@ pub fn transform_rgb_for_print(
     target_icc_path: Option<&str>,
     intent: RenderingIntentOption,
     black_point_compensation: bool,
+    grayscale: bool,
 ) -> Result<RgbImage, String> {
     let src_profile = resolve_source_profile(embedded_icc, source_override)?;
 
@@ -309,6 +322,10 @@ pub fn transform_rgb_for_print(
 
     transform.transform_pixels(src_raw, &mut dst_raw);
 
+    if grayscale {
+        convert_rgb_bytes_to_grayscale(&mut dst_raw);
+    }
+
     RgbImage::from_raw(w, h, dst_raw)
         .ok_or_else(|| "Error interno reconstruyendo imagen convertida".to_string())
 }
@@ -324,6 +341,7 @@ pub fn render_preview_data_url(
     black_point_compensation: bool,
     soft_proof: bool,
     gamut_warning: bool,
+    grayscale: bool,
 ) -> Result<String, String> {
     let (w, h) = src_img.dimensions();
     let max_dim = 960u32;
@@ -396,6 +414,10 @@ pub fn render_preview_data_url(
         )
         .map_err(|e| format!("Error al transformar vista previa: {e}"))?;
         transform.transform_pixels(src_raw, &mut dst_raw);
+    }
+
+    if grayscale {
+        convert_rgb_bytes_to_grayscale(&mut dst_raw);
     }
 
     let mut png_bytes = Vec::new();

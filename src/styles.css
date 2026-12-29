@@ -422,6 +422,34 @@ input[type="range"] {
   text-decoration: underline;
 }
 
+.stepper {
+  display: grid;
+  grid-template-columns: 30px 1fr 30px;
+  gap: 4px;
+  align-items: center;
+}
+
+.stepper input[type="number"] {
+  text-align: center;
+  padding: 0 4px;
+}
+
+.btn-step {
+  height: 32px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.btn-step:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
 .full-width {
   width: 100%;
 }
