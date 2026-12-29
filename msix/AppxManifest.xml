@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  IgnorableNamespaces="uap uap3 rescap desktop4 com">
+
+  <!--
+    BEFORE UPLOADING TO MICROSOFT STORE:
+    Replace Identity Name and Publisher with the exact values from Partner Center:
+    Apps and games -> TruePrint -> Product management -> Product identity
+  -->
+  <Identity
+    Name="__STORE_IDENTITY_NAME__"
+    Publisher="__STORE_PUBLISHER_ID__"
+    Version="0.2.0.0"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>TruePrint</DisplayName>
+    <PublisherDisplayName>Tomodachi Chile</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="es" />
+    <Resource Language="en" />
+  </Resources>
+
+  <Applications>
+    <Application
+      Id="TruePrint"
+      Executable="trueprint.exe"
+      EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="TruePrint"
+        Description="Color-managed illustration printing with ICC profiles (LittleCMS)"
+        BackgroundColor="#17191e"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+        <uap:SplashScreen Image="Assets\SplashScreen.png" BackgroundColor="#17191e" />
+      </uap:VisualElements>
+
+      <Extensions>
+        <!-- "Open with -> TruePrint" for image formats -->
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="trueprintimages">
+            <uap:DisplayName>TruePrint Image</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.png</uap:FileType>
+              <uap:FileType>.jpg</uap:FileType>
+              <uap:FileType>.jpeg</uap:FileType>
+              <uap:FileType>.tif</uap:FileType>
+              <uap:FileType>.tiff</uap:FileType>
+              <uap:FileType>.webp</uap:FileType>
+              <uap:FileType>.bmp</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+
+        <!-- Windows 11 First-Level Modern Right-Click Context Menu -->
+        <desktop4:Extension Category="windows.fileExplorerContextMenus">
+          <desktop4:FileExplorerContextMenus>
+            <desktop4:ItemType Type=".png">
+              <desktop4:Verb Id="PrintWithTruePrint" Clsid="8F2A4C10-6D3B-4E91-9A72-5C1B3E8D4F20" />
+            </desktop4:ItemType>
+            <desktop4:ItemType Type=".jpg">
+              <desktop4:Verb Id="PrintWithTruePrint" Clsid="8F2A4C10-6D3B-4E91-9A72-5C1B3E8D4F20" />
+            </desktop4:ItemType>
+            <desktop4:ItemType Type=".jpeg">
+              <desktop4:Verb Id="PrintWithTruePrint" Clsid="8F2A4C10-6D3B-4E91-9A72-5C1B3E8D4F20" />
+            </desktop4:ItemType>
+            <desktop4:ItemType Type=".tif">
+              <desktop4:Verb Id="PrintWithTruePrint" Clsid="8F2A4C10-6D3B-4E91-9A72-5C1B3E8D4F20" />
+            </desktop4:ItemType>
+            <desktop4:ItemType Type=".tiff">
+              <desktop4:Verb Id="PrintWithTruePrint" Clsid="8F2A4C10-6D3B-4E91-9A72-5C1B3E8D4F20" />
+            </desktop4:ItemType>
+            <desktop4:ItemType Type=".webp">
+              <desktop4:Verb Id="PrintWithTruePrint" Clsid="8F2A4C10-6D3B-4E91-9A72-5C1B3E8D4F20" />
+            </desktop4:ItemType>
+            <desktop4:ItemType Type=".bmp">
+              <desktop4:Verb Id="PrintWithTruePrint" Clsid="8F2A4C10-6D3B-4E91-9A72-5C1B3E8D4F20" />
+            </desktop4:ItemType>
+          </desktop4:FileExplorerContextMenus>
+        </desktop4:Extension>
+
+        <!-- In-process COM server for trueprint_shell.dll -->
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:SurrogateServer DisplayName="TruePrint Shell Command">
+              <com:Class
+                Id="8F2A4C10-6D3B-4E91-9A72-5C1B3E8D4F20"
+                Path="trueprint_shell.dll"
+                ThreadingModel="STA" />
+            </com:SurrogateServer>
+          </com:ComServer>
+        </com:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

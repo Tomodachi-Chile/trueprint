@@ -2,6 +2,7 @@ import "./styles.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
+import { detectInitialLang, saveLang, TRANSLATIONS, type Lang } from "./i18n";
 import type {
   IccProfileInfo,
   ImageInfoDto,
@@ -14,10 +15,15 @@ import type {
 } from "./types";
 
 // State
+let currentLang: Lang = detectInitialLang();
 let currentImage: ImageInfoDto | null = null;
 let currentCaps: PrinterCapabilities | null = null;
 let iccProfiles: IccProfileInfo[] = [];
 let previewRequestSeq = 0;
+
+function t(key: string): string {
+  return TRANSLATIONS[currentLang][key] ?? TRANSLATIONS.es[key] ?? key;
+}
 
 // DOM Elements
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -35,6 +41,14 @@ const fileDims = $<HTMLDivElement>("file-dims");
 
 const btnOpenImage = $<HTMLButtonElement>("btn-open-image");
 const btnOpenEmpty = $<HTMLButtonElement>("btn-open-empty");
+const btnLangEs = $<HTMLButtonElement>("btn-lang-es");
+const btnLangEn = $<HTMLButtonElement>("btn-lang-en");
+const btnAbout = $<HTMLButtonElement>("btn-about");
+const aboutModal = $<HTMLDivElement>("about-modal");
+const btnCloseAbout = $<HTMLButtonElement>("btn-close-about");
+const btnLinkTomodachi = $<HTMLButtonElement>("btn-link-tomodachi");
+const btnLinkPrivacy = $<HTMLButtonElement>("btn-link-privacy");
+const btnLinkGithub = $<HTMLButtonElement>("btn-link-github");
 const btnRefreshPrinters = $<HTMLButtonElement>("btn-refresh-printers");
 const btnDriverProps = $<HTMLButtonElement>("btn-driver-props");
 const btnLoadIcc = $<HTMLButtonElement>("btn-load-icc");
@@ -71,6 +85,41 @@ const chkGamutWarning = $<HTMLInputElement>("chk-gamut-warning");
 const gamutChip = $<HTMLLabelElement>("gamut-chip");
 const chkContextMenu = $<HTMLInputElement>("chk-context-menu");
 const statusBanner = $<HTMLDivElement>("status-banner");
+
+function applyLanguage(lang: Lang, persist = false) {
+  currentLang = lang;
+  if (persist) saveLang(lang);
+  document.documentElement.lang = lang;
+  document.title = t("pageTitle");
+
+  btnLangEs.classList.toggle("active", lang === "es");
+  btnLangEn.classList.toggle("active", lang === "en");
+
+  document.querySelectorAll<HTMLElement>("[data-i18n]").forEach((el) => {
+    const key = el.dataset.i18n;
+    if (key) {
+      el.textContent = t(key);
+    }
+  });
+
+  if (currentImage) {
+    if (currentImage.hasEmbeddedIcc) {
+      embeddedIccBadge.textContent = `ICC: ${currentImage.embeddedIccName ?? "Embedded"}`;
+    } else {
+      embeddedIccBadge.textContent = t("noEmbeddedIcc");
+    }
+    updatePaperLayoutPreview();
+  }
+  if (iccProfiles.length > 0 && selTargetIcc.options.length > 0) {
+    selTargetIcc.options[0].textContent = t("srgbDefaultIcc");
+  }
+  if (selMediaType.options.length > 0) {
+    selMediaType.options[0].textContent = t("driverDefaultMedia");
+  }
+  if (selPaperBin.options.length > 0) {
+    selPaperBin.options[0].textContent = t("autoBin");
+  }
+}
 
 function showStatus(msg: string, kind: "info" | "success" | "error") {
   statusBanner.textContent = msg;
@@ -159,7 +208,7 @@ function updatePaperLayoutPreview() {
     previewImg.style.objectFit = "contain";
   }
 
-  const modeTag = borderless ? "Sin bordes" : `Margen ${marginMm} mm`;
+  const modeTag = borderless ? t("borderlessTag") : `${t("marginTag")} ${marginMm} mm`;
   paperMeta.textContent = `${label} · ${Math.round(paperW)} × ${Math.round(paperH)} mm · ${modeTag}`;
 }
 
@@ -200,10 +249,10 @@ async function loadImagePath(path: string) {
     btnPrint.disabled = selPrinter.options.length === 0;
 
     if (info.hasEmbeddedIcc) {
-      embeddedIccBadge.textContent = `ICC: ${info.embeddedIccName ?? "Incrustado"}`;
+      embeddedIccBadge.textContent = `ICC: ${info.embeddedIccName ?? "Embedded"}`;
       embeddedIccBadge.classList.add("has-icc");
     } else {
-      embeddedIccBadge.textContent = "Sin perfil ICC (asumiendo sRGB)";
+      embeddedIccBadge.textContent = t("noEmbeddedIcc");
       embeddedIccBadge.classList.remove("has-icc");
     }
 
@@ -223,7 +272,7 @@ function populateIccSelect(profiles: IccProfileInfo[], keepValue?: string) {
 
   const defaultOpt = document.createElement("option");
   defaultOpt.value = "";
-  defaultOpt.textContent = "sRGB estándar (sin perfil de papel específico)";
+  defaultOpt.textContent = t("srgbDefaultIcc");
   selTargetIcc.appendChild(defaultOpt);
 
   for (const p of profiles) {
@@ -315,9 +364,9 @@ async function loadPrinterCapabilities(printerName: string) {
     const prevQuality = selQuality.value || "high";
     selQuality.innerHTML = "";
     const presets: Array<[string, string]> = [
-      ["high", "Alta (Foto / Ilustración)"],
-      ["medium", "Normal (Estándar)"],
-      ["draft", "Borrador (Rápida)"],
+      ["high", t("qualityHigh")],
+      ["medium", t("qualityMedium")],
+      ["draft", t("qualityDraft")],
     ];
     for (const [val, label] of presets) {
       const opt = document.createElement("option");
@@ -420,8 +469,8 @@ async function handlePrint() {
   if (!currentImage || !selPrinter.value) return;
 
   btnPrint.disabled = true;
-  btnPrint.textContent = "Procesando color e imprimiendo…";
-  showStatus("Aplicando perfil ICC con LittleCMS y enviando a la impresora…", "info");
+  btnPrint.textContent = t("printingBtn");
+  showStatus(t("printingStatus"), "info");
 
   const settings: PrintJobSettings = {
     printerName: selPrinter.value,
@@ -450,13 +499,31 @@ async function handlePrint() {
     showStatus(`Error al imprimir: ${err}`, "error");
   } finally {
     btnPrint.disabled = false;
-    btnPrint.textContent = "Imprimir ilustración";
+    btnPrint.textContent = t("printBtn");
   }
 }
 
 function bindEvents() {
   btnOpenImage.addEventListener("click", pickImageFile);
   btnOpenEmpty.addEventListener("click", pickImageFile);
+  btnLangEs.addEventListener("click", () => applyLanguage("es", true));
+  btnLangEn.addEventListener("click", () => applyLanguage("en", true));
+  btnAbout.addEventListener("click", () => aboutModal.classList.remove("hidden"));
+  btnCloseAbout.addEventListener("click", () => aboutModal.classList.add("hidden"));
+  aboutModal.addEventListener("click", (e) => {
+    if (e.target === aboutModal) aboutModal.classList.add("hidden");
+  });
+  btnLinkTomodachi.addEventListener("click", () =>
+    invoke("open_external_url", { url: "https://www.tomodachi.cl" })
+  );
+  btnLinkPrivacy.addEventListener("click", () =>
+    invoke("open_external_url", {
+      url: "https://github.com/setorox/trueprint/blob/main/PRIVACY.md",
+    })
+  );
+  btnLinkGithub.addEventListener("click", () =>
+    invoke("open_external_url", { url: "https://github.com/setorox/trueprint" })
+  );
   btnRefreshPrinters.addEventListener("click", loadPrinters);
   btnLoadIcc.addEventListener("click", pickCustomIccFile);
   btnPrint.addEventListener("click", handlePrint);
@@ -558,6 +625,7 @@ function bindEvents() {
 
 async function init() {
   bindEvents();
+  applyLanguage(currentLang, false);
   gamutChip.classList.add("disabled");
 
   const [ctxStatus, initialFile] = await Promise.all([

@@ -185,6 +185,40 @@ fn set_context_menu_status(enabled: bool) -> Result<bool, String> {
     registry::set_context_menu_registered(enabled)
 }
 
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let allowed = [
+        "https://www.tomodachi.cl",
+        "https://github.com/setorox/trueprint",
+        "https://github.com/setorox/trueprint/blob/main/PRIVACY.md",
+    ];
+    if !allowed.contains(&url.as_str()) {
+        return Err("URL no permitida".to_string());
+    }
+    #[cfg(windows)]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &url])
+            .spawn()
+            .map_err(|e| format!("No se pudo abrir el navegador: {e}"))?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&url)
+            .spawn()
+            .map_err(|e| format!("No se pudo abrir el navegador: {e}"))?;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&url)
+            .spawn()
+            .map_err(|e| format!("No se pudo abrir el navegador: {e}"))?;
+    }
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Capture image path passed via Windows right-click context menu ("trueprint.exe %1")
@@ -211,6 +245,7 @@ pub fn run() {
             print_current_image,
             get_context_menu_status,
             set_context_menu_status,
+            open_external_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while running TruePrint");

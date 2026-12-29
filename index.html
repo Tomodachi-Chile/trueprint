@@ -15,10 +15,17 @@
               <i class="dot c"></i><i class="dot m"></i><i class="dot y"></i>
             </span>
             <span class="brand-name">TruePrint</span>
-            <span class="badge-icc" id="embedded-icc-badge">Sin imagen</span>
+            <span class="badge-icc" id="embedded-icc-badge" data-i18n="noImage">Sin imagen</span>
           </div>
           <div class="stage-actions">
-            <button id="btn-open-image" class="btn-secondary" title="Abrir ilustración">
+            <div class="lang-switch" role="group" aria-label="Language">
+              <button type="button" id="btn-lang-es" class="lang-btn">ES</button>
+              <button type="button" id="btn-lang-en" class="lang-btn">EN</button>
+            </div>
+            <button id="btn-about" class="btn-secondary" title="Acerca de / About">
+              ⓘ <span data-i18n="aboutBtn">Acerca de</span>
+            </button>
+            <button id="btn-open-image" class="btn-secondary" data-i18n="openImage">
               Abrir imagen…
             </button>
           </div>
@@ -27,15 +34,15 @@
         <div class="canvas-viewport">
           <div id="empty-state" class="empty-state">
             <div class="empty-icon">🎨</div>
-            <h2>Arrastra tu ilustración aquí</h2>
-            <p>PNG, JPG, TIFF, WebP o BMP con perfil ICC (Display P3, Adobe RGB, sRGB)</p>
-            <button id="btn-open-empty" class="btn-primary">Elegir archivo</button>
+            <h2 data-i18n="emptyTitle">Arrastra tu ilustración aquí</h2>
+            <p data-i18n="emptyDesc">PNG, JPG, TIFF, WebP o BMP con perfil ICC (Display P3, Adobe RGB, sRGB)</p>
+            <button id="btn-open-empty" class="btn-primary" data-i18n="chooseFile">Elegir archivo</button>
           </div>
 
           <div id="paper-wrapper" class="paper-wrapper hidden">
             <div id="paper-sheet" class="paper-sheet">
               <div id="printable-box" class="printable-box">
-                <img id="preview-img" alt="Vista previa de impresión" />
+                <img id="preview-img" alt="Print preview" />
               </div>
               <div id="margin-guide" class="margin-guide"></div>
             </div>
@@ -45,13 +52,13 @@
 
         <footer class="stage-footer">
           <div class="proof-controls">
-            <label class="toggle-chip" title="Simula en pantalla cómo cambiarán los tonos con el perfil ICC del papel">
+            <label class="toggle-chip">
               <input type="checkbox" id="chk-soft-proof" />
-              <span>Soft-Proof (Simular papel)</span>
+              <span data-i18n="softProof">Soft-Proof (Simular papel)</span>
             </label>
-            <label class="toggle-chip" id="gamut-chip" title="Resalta en color chillón los tonos que la impresora no puede reproducir">
+            <label class="toggle-chip" id="gamut-chip">
               <input type="checkbox" id="chk-gamut-warning" disabled />
-              <span>Aviso fuera de gama</span>
+              <span data-i18n="gamutWarning">Aviso fuera de gama</span>
             </label>
           </div>
           <div class="file-dims" id="file-dims"></div>
@@ -64,43 +71,43 @@
           <!-- Printer Section -->
           <section class="panel-group">
             <div class="group-header">
-              <h3>Impresora</h3>
-              <button id="btn-refresh-printers" class="btn-icon" title="Actualizar impresoras">↻</button>
+              <h3 data-i18n="sectionPrinter">Impresora</h3>
+              <button id="btn-refresh-printers" class="btn-icon" title="↻">↻</button>
             </div>
             <label class="field">
-              <span>Dispositivo</span>
+              <span data-i18n="device">Dispositivo</span>
               <select id="sel-printer"></select>
             </label>
             <div class="row-2">
               <label class="field">
-                <span>Cantidad de copias</span>
+                <span data-i18n="copies">Cantidad de copias</span>
                 <div class="stepper">
-                  <button type="button" id="btn-copies-dec" class="btn-step" title="Menos copias">−</button>
+                  <button type="button" id="btn-copies-dec" class="btn-step">−</button>
                   <input type="number" id="inp-copies" min="1" max="99" value="1" />
-                  <button type="button" id="btn-copies-inc" class="btn-step" title="Más copias">+</button>
+                  <button type="button" id="btn-copies-inc" class="btn-step">+</button>
                 </div>
               </label>
               <div class="field">
-                <span>Driver nativo</span>
-                <button id="btn-driver-props" class="btn-secondary full-width" title="Abre las preferencias oficiales del fabricante (Epson/Canon/HP/Brother)">
+                <span data-i18n="nativeDriver">Driver nativo</span>
+                <button id="btn-driver-props" class="btn-secondary full-width" data-i18n="preferences">
                   Preferencias…
                 </button>
               </div>
             </div>
             <div class="row-2">
               <label class="field">
-                <span>Modo de color</span>
+                <span data-i18n="colorMode">Modo de color</span>
                 <select id="sel-color-mode">
-                  <option value="color">Color</option>
-                  <option value="grayscale">Blanco y negro (B/N)</option>
+                  <option value="color" data-i18n="colorModeColor">Color</option>
+                  <option value="grayscale" data-i18n="colorModeGray">Blanco y negro (B/N)</option>
                 </select>
               </label>
               <label class="field">
-                <span>Calidad</span>
+                <span data-i18n="quality">Calidad</span>
                 <select id="sel-quality">
-                  <option value="high">Alta (Foto / Ilustración)</option>
-                  <option value="medium">Normal (Estándar)</option>
-                  <option value="draft">Borrador (Rápida)</option>
+                  <option value="high" data-i18n="qualityHigh">Alta (Foto / Ilustración)</option>
+                  <option value="medium" data-i18n="qualityMedium">Normal (Estándar)</option>
+                  <option value="draft" data-i18n="qualityDraft">Borrador (Rápida)</option>
                 </select>
               </label>
             </div>
@@ -108,43 +115,43 @@
 
           <!-- Paper & Layout Section -->
           <section class="panel-group">
-            <h3>Papel y Bordes</h3>
+            <h3 data-i18n="sectionPaper">Papel y Bordes</h3>
             <label class="field">
-              <span>Tamaño de papel</span>
+              <span data-i18n="paperSize">Tamaño de papel</span>
               <select id="sel-paper-size"></select>
             </label>
             <label class="field">
-              <span>Tipo de papel</span>
+              <span data-i18n="mediaType">Tipo de papel</span>
               <select id="sel-media-type"></select>
             </label>
             <label class="field" id="bin-field">
-              <span>Bandeja / Alimentación</span>
+              <span data-i18n="paperBin">Bandeja / Alimentación</span>
               <select id="sel-paper-bin"></select>
             </label>
             <label class="field hidden" id="duplex-field">
-              <span>Doble cara (Dúplex)</span>
+              <span data-i18n="duplex">Doble cara (Dúplex)</span>
               <select id="sel-duplex">
-                <option value="simplex">Una cara</option>
-                <option value="vertical">Doble cara (borde largo)</option>
-                <option value="horizontal">Doble cara (borde corto)</option>
+                <option value="simplex" data-i18n="duplexSimplex">Una cara</option>
+                <option value="vertical" data-i18n="duplexVertical">Doble cara (borde largo)</option>
+                <option value="horizontal" data-i18n="duplexHorizontal">Doble cara (borde corto)</option>
               </select>
             </label>
 
             <div class="row-2">
               <label class="field">
-                <span>Orientación</span>
+                <span data-i18n="orientation">Orientación</span>
                 <select id="sel-orientation">
-                  <option value="auto">Automática</option>
-                  <option value="portrait">Vertical</option>
-                  <option value="landscape">Horizontal</option>
+                  <option value="auto" data-i18n="orientAuto">Automática</option>
+                  <option value="portrait" data-i18n="orientPortrait">Vertical</option>
+                  <option value="landscape" data-i18n="orientLandscape">Horizontal</option>
                 </select>
               </label>
               <label class="field">
-                <span>Ajuste</span>
+                <span data-i18n="scaleMode">Ajuste</span>
                 <select id="sel-scale-mode">
-                  <option value="fit">Ajustar (sin recorte)</option>
-                  <option value="fill">Rellenar (cubrir hoja)</option>
-                  <option value="actual">Tamaño real (300 DPI)</option>
+                  <option value="fit" data-i18n="scaleFit">Ajustar (sin recorte)</option>
+                  <option value="fill" data-i18n="scaleFill">Rellenar (cubrir hoja)</option>
+                  <option value="actual" data-i18n="scaleActual">Tamaño real (300 DPI)</option>
                 </select>
               </label>
             </div>
@@ -152,13 +159,13 @@
             <div class="border-row">
               <label class="switch-row">
                 <input type="checkbox" id="chk-borderless" />
-                <span>Impresión sin bordes (Borderless)</span>
+                <span data-i18n="borderless">Impresión sin bordes (Borderless)</span>
               </label>
             </div>
 
             <label class="field" id="margin-field">
               <div class="label-inline">
-                <span>Margen</span>
+                <span data-i18n="margin">Margen</span>
                 <span id="margin-val-label" class="muted">5 mm</span>
               </div>
               <input type="range" id="inp-margin" min="0" max="30" step="1" value="5" />
@@ -168,68 +175,107 @@
           <!-- Color Management (ICC) Section -->
           <section class="panel-group accent-group">
             <div class="group-header">
-              <h3>Gestión de Color (ICC)</h3>
+              <h3 data-i18n="sectionColor">Gestión de Color (ICC)</h3>
               <span class="pill-lcms">LittleCMS</span>
             </div>
 
             <label class="switch-row">
               <input type="checkbox" id="chk-color-managed" checked />
-              <span>TruePrint gestiona el color (desactiva ICM doble)</span>
+              <span data-i18n="colorManagedByApp">TruePrint gestiona el color (desactiva ICM doble)</span>
             </label>
 
             <div id="icc-controls">
               <label class="field">
-                <span>Perfil de entrada (ilustración)</span>
+                <span data-i18n="sourceProfile">Perfil de entrada (ilustración)</span>
                 <select id="sel-source-profile">
-                  <option value="embedded">Usar perfil incrustado (Auto)</option>
-                  <option value="display-p3">Forzar Display P3 (iPad / Mac)</option>
-                  <option value="adobe-rgb">Forzar Adobe RGB (1998)</option>
-                  <option value="srgb">Forzar sRGB</option>
+                  <option value="embedded" data-i18n="sourceEmbedded">Usar perfil incrustado (Auto)</option>
+                  <option value="display-p3" data-i18n="sourceP3">Forzar Display P3 (iPad / Mac)</option>
+                  <option value="adobe-rgb" data-i18n="sourceAdobe">Forzar Adobe RGB (1998)</option>
+                  <option value="srgb" data-i18n="sourceSrgb">Forzar sRGB</option>
                 </select>
               </label>
 
               <label class="field">
                 <div class="label-inline">
-                  <span>Perfil ICC impresora / papel</span>
-                  <button id="btn-load-icc" class="btn-link">+ Cargar .icc</button>
+                  <span data-i18n="targetIcc">Perfil ICC impresora / papel</span>
+                  <button id="btn-load-icc" class="btn-link" data-i18n="loadIcc">+ Cargar .icc</button>
                 </div>
                 <select id="sel-target-icc"></select>
               </label>
 
               <label class="field">
-                <span>Intento de renderizado</span>
+                <span data-i18n="intent">Intento de renderizado</span>
                 <select id="sel-intent">
-                  <option value="perceptual">Perceptual (recomendado ilustraciones)</option>
-                  <option value="relative-colorimetric">Colorimétrico relativo (colores exactos)</option>
-                  <option value="saturation">Saturación (gráficos vivos)</option>
-                  <option value="absolute-colorimetric">Colorimétrico absoluto</option>
+                  <option value="perceptual" data-i18n="intentPerceptual">Perceptual (recomendado ilustraciones)</option>
+                  <option value="relative-colorimetric" data-i18n="intentRelative">Colorimétrico relativo (colores exactos)</option>
+                  <option value="saturation" data-i18n="intentSaturation">Saturación (gráficos vivos)</option>
+                  <option value="absolute-colorimetric" data-i18n="intentAbsolute">Colorimétrico absoluto</option>
                 </select>
               </label>
 
               <label class="switch-row">
                 <input type="checkbox" id="chk-bpc" checked />
-                <span>Compensación de punto negro (BPC)</span>
+                <span data-i18n="bpc">Compensación de punto negro (BPC)</span>
               </label>
             </div>
           </section>
 
           <!-- Windows Integration Section -->
           <section class="panel-group">
-            <h3>Integración con Windows</h3>
+            <h3 data-i18n="sectionWindows">Integración con Windows</h3>
             <label class="switch-row">
               <input type="checkbox" id="chk-context-menu" />
-              <span>Mostrar "Imprimir con TruePrint" en click derecho</span>
+              <span data-i18n="contextMenu">Mostrar "Imprimir con TruePrint" en click derecho</span>
             </label>
           </section>
         </div>
 
         <footer class="inspector-footer">
           <div id="status-banner" class="status-banner hidden"></div>
-          <button id="btn-print" class="btn-primary btn-print" disabled>
+          <button id="btn-print" class="btn-primary btn-print" disabled data-i18n="printBtn">
             Imprimir ilustración
           </button>
         </footer>
       </aside>
+    </div>
+
+    <!-- About Modal -->
+    <div id="about-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="about-title">
+      <div class="modal-card">
+        <div class="about-logo">
+          <span class="brand-dots large">
+            <i class="dot c"></i><i class="dot m"></i><i class="dot y"></i>
+          </span>
+        </div>
+        <h2 id="about-title">TruePrint</h2>
+        <div class="about-version">v0.2.0</div>
+        <p class="about-subtitle" data-i18n="aboutSubtitle">
+          Impresión con gestión de color ICC real para ilustraciones
+        </p>
+
+        <div class="about-author">
+          <span data-i18n="aboutDevelopedBy">Desarrollado por</span>
+          <strong>Tomodachi Chile</strong>
+          <button type="button" id="btn-link-tomodachi" class="about-website">
+            www.tomodachi.cl ↗
+          </button>
+        </div>
+
+        <div class="about-meta">
+          <div data-i18n="aboutEngine">Motor de color: LittleCMS (Rust + Tauri v2)</div>
+          <div class="about-links">
+            <button type="button" id="btn-link-privacy" class="btn-link" data-i18n="aboutPrivacy">
+              Política de privacidad
+            </button>
+            <span class="muted">·</span>
+            <button type="button" id="btn-link-github" class="btn-link">GitHub</button>
+          </div>
+        </div>
+
+        <button type="button" id="btn-close-about" class="btn-primary modal-close-btn" data-i18n="aboutClose">
+          Cerrar
+        </button>
+      </div>
     </div>
 
     <script type="module" src="/src/main.ts"></script>
