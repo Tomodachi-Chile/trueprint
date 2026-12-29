@@ -1,6 +1,6 @@
 [package]
 name = "trueprint"
-version = "0.3.2"
+version = "0.3.3"
 description = "Color-managed illustration printing for Windows (cross-platform ready)"
 authors = ["setorox"]
 edition = "2021"
@@ -33,6 +33,12 @@ windows = { version = "0.58", features = [
     "Foundation",
     "Storage",
     "Storage_Streams",
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Printing_PrintTicket",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Memory",
 ] }
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",

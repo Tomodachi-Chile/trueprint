@@ -515,6 +515,102 @@ fn center_crop_to_aspect(img: &RgbImage, target_aspect: f64) -> RgbImage {
     }
 }
 
+/// Uses the official Windows PrintTicket API (`prntvpt.dll`) to apply universal
+/// `psk:PageBorderless` and `psk:PageColorManagement = psk:None` directly into the
+/// private driver DEVMODE of any printer (Canon, Epson, HP, Brother, etc.).
+/// Falls back gracefully to `None` if a virtual or legacy driver does not support PrintTicket.
+fn apply_print_ticket_overrides(
+    printer_name: &str,
+    base_devmode: &[u8],
+    borderless: bool,
+    disable_driver_color_mgmt: bool,
+) -> Option<Vec<u8>> {
+    use windows::core::HSTRING;
+    use windows::Win32::Foundation::HGLOBAL;
+    use windows::Win32::Graphics::Gdi::DEVMODEA;
+    use windows::Win32::Graphics::Printing::PrintTicket::{
+        kPTJobScope, kUserDefaultDevmode, PTCloseProvider, PTConvertDevModeToPrintTicket,
+        PTConvertPrintTicketToDevMode, PTMergeAndValidatePrintTicket, PTOpenProvider,
+        PTReleaseMemory,
+    };
+    use windows::Win32::System::Com::{STREAM_SEEK_SET};
+    use windows::Win32::System::Com::StructuredStorage::CreateStreamOnHGlobal;
+
+    unsafe {
+        let provider = PTOpenProvider(&HSTRING::from(printer_name), 1).ok()?;
+
+        let result = (|| -> Option<Vec<u8>> {
+            let base_stream = CreateStreamOnHGlobal(HGLOBAL::default(), true).ok()?;
+            PTConvertDevModeToPrintTicket(
+                provider,
+                base_devmode.len() as u32,
+                base_devmode.as_ptr() as *const DEVMODEA,
+                kPTJobScope,
+                &base_stream,
+            )
+            .ok()?;
+            base_stream.Seek(0, STREAM_SEEK_SET, None).ok()?;
+
+            let borderless_opt = if borderless { "psk:Borderless" } else { "psk:None" };
+            let color_feature = if disable_driver_color_mgmt {
+                r#"<psf:Feature name="psk:PageColorManagement"><psf:Option name="psk:None"/></psf:Feature>"#
+            } else {
+                ""
+            };
+            let delta_xml = format!(
+                r#"<?xml version="1.0" encoding="UTF-8"?><psf:PrintTicket xmlns:psf="http://schemas.microsoft.com/windows/2003/08/printing/printschemaframework" xmlns:psk="http://schemas.microsoft.com/windows/2003/08/printing/printschemakeywords" version="1"><psf:Feature name="psk:PageBorderless"><psf:Option name="{borderless_opt}"/></psf:Feature>{color_feature}</psf:PrintTicket>"#
+            );
+
+            let delta_stream = CreateStreamOnHGlobal(HGLOBAL::default(), true).ok()?;
+            let mut written: u32 = 0;
+            delta_stream
+                .Write(
+                    delta_xml.as_ptr() as *const std::ffi::c_void,
+                    delta_xml.len() as u32,
+                    Some(&mut written),
+                )
+                .ok()
+                .ok()?;
+            delta_stream.Seek(0, STREAM_SEEK_SET, None).ok()?;
+
+            let merged_stream = CreateStreamOnHGlobal(HGLOBAL::default(), true).ok()?;
+            PTMergeAndValidatePrintTicket(
+                provider,
+                &base_stream,
+                &delta_stream,
+                kPTJobScope,
+                &merged_stream,
+                None,
+            )
+            .ok()?;
+            merged_stream.Seek(0, STREAM_SEEK_SET, None).ok()?;
+
+            let mut out_size: u32 = 0;
+            let mut out_dm: *mut DEVMODEA = null_mut();
+            PTConvertPrintTicketToDevMode(
+                provider,
+                &merged_stream,
+                kUserDefaultDevmode,
+                kPTJobScope,
+                &mut out_size,
+                &mut out_dm,
+                None,
+            )
+            .ok()?;
+
+            if out_dm.is_null() || out_size == 0 {
+                return None;
+            }
+            let bytes = std::slice::from_raw_parts(out_dm as *const u8, out_size as usize).to_vec();
+            let _ = PTReleaseMemory(out_dm as *const std::ffi::c_void);
+            Some(bytes)
+        })();
+
+        let _ = PTCloseProvider(provider);
+        result
+    }
+}
+
 pub fn print_rgb_image(
     rgb: &RgbImage,
     doc_name: &str,
@@ -672,6 +768,17 @@ pub fn print_rgb_image(
             DM_IN_BUFFER | DM_OUT_BUFFER,
         );
         ClosePrinter(h_printer);
+
+        // Apply universal PrintTicket overrides (psk:PageBorderless + psk:PageColorManagement=None)
+        // directly into the private driver DEVMODE of Canon/Epson/HP/Brother printers!
+        if let Some(pt_devmode) = apply_print_ticket_overrides(
+            &settings.printer_name,
+            &final_devmode,
+            settings.borderless,
+            settings.color_managed_by_app,
+        ) {
+            final_devmode = pt_devmode;
+        }
 
         // Create Printer Device Context
         let driver = to_wide("WINSPOOL");
