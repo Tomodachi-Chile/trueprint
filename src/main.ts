@@ -40,6 +40,7 @@ const embeddedIccBadge = $<HTMLSpanElement>("embedded-icc-badge");
 const fileDims = $<HTMLDivElement>("file-dims");
 
 const btnOpenImage = $<HTMLButtonElement>("btn-open-image");
+const btnClearImage = $<HTMLButtonElement>("btn-clear-image");
 const btnOpenEmpty = $<HTMLButtonElement>("btn-open-empty");
 const btnLangEs = $<HTMLButtonElement>("btn-lang-es");
 const btnLangEn = $<HTMLButtonElement>("btn-lang-en");
@@ -246,6 +247,7 @@ async function loadImagePath(path: string) {
 
     emptyState.classList.add("hidden");
     paperWrapper.classList.remove("hidden");
+    btnClearImage.classList.remove("hidden");
     btnPrint.disabled = selPrinter.options.length === 0;
 
     if (info.hasEmbeddedIcc) {
@@ -264,6 +266,20 @@ async function loadImagePath(path: string) {
   } catch (err) {
     showStatus(`No se pudo cargar la imagen: ${err}`, "error");
   }
+}
+
+async function clearCurrentImage() {
+  await invoke("clear_image").catch(() => {});
+  currentImage = null;
+  previewImg.removeAttribute("src");
+  paperWrapper.classList.add("hidden");
+  emptyState.classList.remove("hidden");
+  btnClearImage.classList.add("hidden");
+  btnPrint.disabled = true;
+  embeddedIccBadge.textContent = t("noImage");
+  embeddedIccBadge.classList.remove("has-icc");
+  fileDims.textContent = "";
+  clearStatus();
 }
 
 function populateIccSelect(profiles: IccProfileInfo[], keepValue?: string) {
@@ -506,6 +522,7 @@ async function handlePrint() {
 
 function bindEvents() {
   btnOpenImage.addEventListener("click", pickImageFile);
+  btnClearImage.addEventListener("click", clearCurrentImage);
   btnOpenEmpty.addEventListener("click", pickImageFile);
   btnLangEs.addEventListener("click", () => applyLanguage("es", true));
   btnLangEn.addEventListener("click", () => applyLanguage("en", true));

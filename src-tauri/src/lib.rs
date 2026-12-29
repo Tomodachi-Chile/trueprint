@@ -47,6 +47,16 @@ fn load_image(path: String, state: State<AppState>) -> Result<ImageInfoDto, Stri
 }
 
 #[tauri::command]
+fn clear_image(state: State<AppState>) -> Result<(), String> {
+    let mut guard = state
+        .current_image
+        .lock()
+        .map_err(|_| "Error interno de estado".to_string())?;
+    *guard = None;
+    Ok(())
+}
+
+#[tauri::command]
 fn list_printers() -> Result<Vec<PrinterInfo>, String> {
     print::list_printers()
 }
@@ -236,6 +246,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_initial_file,
             load_image,
+            clear_image,
             list_printers,
             get_printer_capabilities,
             list_icc_profiles,

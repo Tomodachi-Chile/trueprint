@@ -1,7 +1,7 @@
 {
   "name": "trueprint",
   "private": true,
-  "version": "0.2.4",
+  "version": "0.2.5",
   "type": "module",
   "description": "Impresión profesional con gestión de color ICC para ilustraciones en Windows (y multiplataforma)",
   "scripts": {

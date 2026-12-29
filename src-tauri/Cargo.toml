@@ -1,6 +1,6 @@
 [package]
 name = "trueprint"
-version = "0.2.4"
+version = "0.2.5"
 description = "Color-managed illustration printing for Windows (cross-platform ready)"
 authors = ["setorox"]
 edition = "2021"
