@@ -538,7 +538,6 @@ async function loadPrinterCapabilities(printerName: string) {
       ["high", t("qualityHigh")],
       ["medium", t("qualityMedium")],
       ["draft", t("qualityDraft")],
-      ["driver", t("qualityDriver")],
     ];
     for (const [val, label] of presets) {
       const opt = document.createElement("option");
