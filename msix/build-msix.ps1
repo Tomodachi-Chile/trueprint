@@ -14,7 +14,7 @@
 param(
     [string]$IdentityName = "TomodachiChile.TruePrint",
     [string]$PublisherId = "CN=TomodachiChile",
-    [string]$Version = "0.2.5.0"
+    [string]$Version = "0.2.6.0"
 )
 
 $ErrorActionPreference = "Stop"
