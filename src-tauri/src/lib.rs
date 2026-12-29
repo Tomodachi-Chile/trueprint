@@ -196,6 +196,24 @@ fn set_context_menu_status(enabled: bool) -> Result<bool, String> {
 }
 
 #[tauri::command]
+fn is_store_package() -> bool {
+    #[cfg(windows)]
+    unsafe {
+        let mut len: u32 = 0;
+        let rc = windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName(
+            &mut len,
+            std::ptr::null_mut(),
+        );
+        // ERROR_INSUFFICIENT_BUFFER (122) means we ARE running inside an MSIX / Store package
+        rc == 122
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+#[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
     let is_allowed = url == "https://www.tomodachi.cl"
         || url == "https://github.com/Tomodachi-Chile/trueprint"
@@ -236,6 +254,8 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState {
             initial_file: Mutex::new(cli_file),
             current_image: Mutex::new(None),
@@ -254,6 +274,7 @@ pub fn run() {
             print_current_image,
             get_context_menu_status,
             set_context_menu_status,
+            is_store_package,
             open_external_url,
         ])
         .run(tauri::generate_context!())

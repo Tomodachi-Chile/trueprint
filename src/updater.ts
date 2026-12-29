@@ -1,76 +1,62 @@
-export const APP_VERSION = "0.3.0";
+import { invoke } from "@tauri-apps/api/core";
+import { check, type Update } from "@tauri-apps/plugin-updater";
+import { relaunch } from "@tauri-apps/plugin-process";
+
+export const APP_VERSION = "0.3.1";
 export const GITHUB_REPO = "Tomodachi-Chile/trueprint";
 export const GITHUB_REPO_URL = `https://github.com/${GITHUB_REPO}`;
 export const PRIVACY_URL = `${GITHUB_REPO_URL}/blob/main/PRIVACY.md`;
 
-export interface UpdateInfo {
+export interface UpdateHandle {
   currentVersion: string;
   latestVersion: string;
-  title: string;
   notes: string;
-  downloadUrl: string;
   releaseUrl: string;
-  publishedAt: string | null;
+  installAndRestart: (onProgress: (percent: number, phase: "downloading" | "installing") => void) => Promise<void>;
 }
 
-interface GitHubReleaseAsset {
-  name: string;
-  browser_download_url: string;
-}
-
-interface GitHubReleaseResponse {
-  tag_name: string;
-  name?: string;
-  body?: string;
-  html_url: string;
-  published_at?: string;
-  assets?: GitHubReleaseAsset[];
-}
-
-function parseSemver(raw: string): [number, number, number] {
-  const cleaned = raw.trim().replace(/^v/i, "").split("-")[0];
-  const parts = cleaned.split(".").map((n) => parseInt(n, 10) || 0);
-  return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0];
-}
-
-export function isNewerVersion(latest: string, current: string): boolean {
-  const [lMaj, lMin, lPat] = parseSemver(latest);
-  const [cMaj, cMin, cPat] = parseSemver(current);
-  if (lMaj !== cMaj) return lMaj > cMaj;
-  if (lMin !== cMin) return lMin > cMin;
-  return lPat > cPat;
-}
-
-export async function checkForUpdates(): Promise<UpdateInfo | null> {
-  const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
-    headers: { Accept: "application/vnd.github+json" },
-  });
-
-  if (res.status === 404) {
-    // No published releases yet
-    return null;
+export async function isMicrosoftStoreBuild(): Promise<boolean> {
+  try {
+    return await invoke<boolean>("is_store_package");
+  } catch {
+    return false;
   }
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`);
-  }
+}
 
-  const data = (await res.json()) as GitHubReleaseResponse;
-  const latestVersion = data.tag_name.replace(/^v/i, "");
-  if (!isNewerVersion(latestVersion, APP_VERSION)) {
+export async function checkForUpdates(): Promise<UpdateHandle | null> {
+  // Microsoft Store handles updates automatically for MSIX builds
+  if (await isMicrosoftStoreBuild()) {
     return null;
   }
 
-  const setupAsset = data.assets?.find(
-    (a) => a.name.toLowerCase().endsWith("-setup.exe") || a.name.toLowerCase().endsWith(".exe")
-  );
+  const update: Update | null = await check();
+  if (!update) {
+    return null;
+  }
+
+  const latestVersion = update.version.replace(/^v/i, "");
 
   return {
-    currentVersion: APP_VERSION,
+    currentVersion: update.currentVersion || APP_VERSION,
     latestVersion,
-    title: data.name?.trim() || `TruePrint v${latestVersion}`,
-    notes: data.body?.trim() || "",
-    downloadUrl: setupAsset?.browser_download_url ?? data.html_url,
-    releaseUrl: data.html_url,
-    publishedAt: data.published_at ?? null,
+    notes: update.body?.trim() || "",
+    releaseUrl: `${GITHUB_REPO_URL}/releases/tag/v${latestVersion}`,
+    installAndRestart: async (onProgress) => {
+      let downloaded = 0;
+      let total = 0;
+      await update.downloadAndInstall((event) => {
+        if (event.event === "Started") {
+          total = event.data.contentLength ?? 0;
+          onProgress(0, "downloading");
+        } else if (event.event === "Progress") {
+          downloaded += event.data.chunkLength;
+          const pct = total > 0 ? Math.min(99, Math.round((downloaded / total) * 100)) : 50;
+          onProgress(pct, "downloading");
+        } else if (event.event === "Finished") {
+          onProgress(100, "installing");
+        }
+      });
+      await relaunch();
+    },
   };
 }

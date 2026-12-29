@@ -4,7 +4,13 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { detectInitialLang, saveLang, TRANSLATIONS, type Lang } from "./i18n";
 import { syncAllCustomSelects, upgradeAllSelects } from "./custom-select";
-import { checkForUpdates, GITHUB_REPO_URL, PRIVACY_URL, type UpdateInfo } from "./updater";
+import {
+  checkForUpdates,
+  GITHUB_REPO_URL,
+  isMicrosoftStoreBuild,
+  PRIVACY_URL,
+  type UpdateHandle,
+} from "./updater";
 import type {
   IccProfileInfo,
   ImageInfoDto,
@@ -22,7 +28,7 @@ let currentImage: ImageInfoDto | null = null;
 let currentCaps: PrinterCapabilities | null = null;
 let iccProfiles: IccProfileInfo[] = [];
 let previewRequestSeq = 0;
-let availableUpdate: UpdateInfo | null = null;
+let availableUpdate: UpdateHandle | null = null;
 
 function t(key: string): string {
   return TRANSLATIONS[currentLang][key] ?? TRANSLATIONS.es[key] ?? key;
@@ -64,6 +70,9 @@ const updatePillText = $<HTMLSpanElement>("update-pill-text");
 const updateModal = $<HTMLDivElement>("update-modal");
 const updateVersionBadge = $<HTMLDivElement>("update-version-badge");
 const updateNotesBody = $<HTMLPreElement>("update-notes-body");
+const updateProgressWrap = $<HTMLDivElement>("update-progress-wrap");
+const updateProgressFill = $<HTMLDivElement>("update-progress-fill");
+const updateProgressText = $<HTMLDivElement>("update-progress-text");
 const btnUpdateLater = $<HTMLButtonElement>("btn-update-later");
 const btnUpdateGithub = $<HTMLButtonElement>("btn-update-github");
 const btnUpdateDownload = $<HTMLButtonElement>("btn-update-download");
@@ -151,9 +160,13 @@ function applyLanguage(lang: Lang, persist = false) {
   syncAllCustomSelects();
 }
 
-function openUpdateModal(info: UpdateInfo) {
+function openUpdateModal(info: UpdateHandle) {
   updateVersionBadge.textContent = `v${info.currentVersion} → v${info.latestVersion}`;
   updateNotesBody.textContent = info.notes || t("updateNoNotes");
+  updateProgressWrap.classList.add("hidden");
+  updateProgressFill.style.width = "0%";
+  btnUpdateDownload.disabled = false;
+  btnUpdateLater.disabled = false;
   updateModal.classList.remove("hidden");
 }
 
@@ -640,8 +653,23 @@ function bindEvents() {
   btnUpdateGithub.addEventListener("click", () => {
     if (availableUpdate) invoke("open_external_url", { url: availableUpdate.releaseUrl });
   });
-  btnUpdateDownload.addEventListener("click", () => {
-    if (availableUpdate) invoke("open_external_url", { url: availableUpdate.downloadUrl });
+  btnUpdateDownload.addEventListener("click", async () => {
+    if (!availableUpdate) return;
+    btnUpdateDownload.disabled = true;
+    btnUpdateLater.disabled = true;
+    updateProgressWrap.classList.remove("hidden");
+    updateProgressText.textContent = `${t("updateDownloading")} 0%`;
+    try {
+      await availableUpdate.installAndRestart((pct, phase) => {
+        updateProgressFill.style.width = `${pct}%`;
+        updateProgressText.textContent =
+          phase === "installing" ? t("updateInstalling") : `${t("updateDownloading")} ${pct}%`;
+      });
+    } catch (err) {
+      updateProgressText.textContent = `${t("updateError")} (${err})`;
+      btnUpdateDownload.disabled = false;
+      btnUpdateLater.disabled = false;
+    }
   });
   btnRefreshPrinters.addEventListener("click", loadPrinters);
   btnLoadIcc.addEventListener("click", pickCustomIccFile);
@@ -773,8 +801,12 @@ async function init() {
     await loadImagePath(initialFile);
   }
 
-  // Silent background check for newer GitHub Releases
-  void runUpdateCheck(false);
+  // Hide self-updater when running as a Microsoft Store MSIX build
+  if (await isMicrosoftStoreBuild()) {
+    btnCheckUpdates.classList.add("hidden");
+  } else {
+    void runUpdateCheck(false);
+  }
 }
 
 init();
