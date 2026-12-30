@@ -110,6 +110,8 @@ const btnUpdateDownload = $<HTMLButtonElement>("btn-update-download");
 
 const confirmPrintModal = $<HTMLDivElement>("confirm-print-modal");
 const cfPrinter = $<HTMLElement>("cf-printer");
+const cfPresetRow = $<HTMLDivElement>("cf-preset-row");
+const cfPreset = $<HTMLElement>("cf-preset");
 const cfFiles = $<HTMLElement>("cf-files");
 const cfCopies = $<HTMLElement>("cf-copies");
 const cfPaper = $<HTMLElement>("cf-paper");
@@ -451,18 +453,8 @@ function updateActiveImageHeader(item: QueueItem) {
 }
 
 function updatePrintButtonLabel() {
-  if (queue.length === 0) {
-    btnPrint.disabled = true;
-    btnPrint.textContent = t("printBtn");
-    return;
-  }
-  btnPrint.disabled = selPrinter.options.length === 0 || !selPrinter.value;
-  const totalCopies = queue.reduce((sum, it) => sum + it.copies, 0);
-  if (queue.length > 1) {
-    btnPrint.textContent = `${t("printBtn")} (${queue.length} · ${totalCopies}×)`;
-  } else {
-    btnPrint.textContent = t("printBtn");
-  }
+  btnPrint.textContent = t("printBtn");
+  btnPrint.disabled = queue.length === 0 || selPrinter.options.length === 0 || !selPrinter.value;
 }
 
 function renderQueueStrip() {
@@ -629,7 +621,7 @@ async function addImagesToQueue(paths: string[], replaceAll = false) {
     const id = `img-${nextItemSeq++}`;
     try {
       const info = await invoke<ImageInfoDto>("load_image", { imageId: id, path, page: null });
-      const item: QueueItem = { id, info, copies: 1, thumbUrl: null };
+      const item: QueueItem = { id, info, copies: 1, thumbUrl: info.thumbDataUrl || null };
       queue.push(item);
       lastLoadedId = id;
     } catch (err) {
@@ -652,7 +644,9 @@ async function changePdfPage(newPage: number) {
       page: newPage,
     });
     active.info = info;
+    if (info.thumbDataUrl) active.thumbUrl = info.thumbDataUrl;
     updateActiveImageHeader(active);
+    renderQueueStrip();
     await refreshColorPreview();
   } catch (err) {
     showStatus(String(err), "error");
@@ -687,8 +681,8 @@ function updatePaperLayoutPreview() {
 
   const { w: paperW, h: paperH, label } = getSelectedPaperDimensionsMm();
   const viewport = document.querySelector(".canvas-viewport") as HTMLElement;
-  const maxW = Math.max(220, viewport.clientWidth - 56);
-  const maxH = Math.max(200, viewport.clientHeight - 76);
+  const maxW = Math.max(160, viewport.clientWidth - 48);
+  const maxH = Math.max(140, viewport.clientHeight - 58);
 
   const scale = Math.min(maxW / paperW, maxH / paperH);
   const sheetW = Math.round(paperW * scale);
@@ -990,6 +984,13 @@ function openConfirmPrintModal() {
     : t("confirmIccDriver");
 
   cfPrinter.textContent = selPrinter.value;
+  const activePreset = savedPresets.find((p) => p.id === selPreset.value);
+  if (activePreset) {
+    cfPreset.textContent = activePreset.name;
+    cfPresetRow.classList.remove("hidden");
+  } else {
+    cfPresetRow.classList.add("hidden");
+  }
   cfFiles.textContent = queue.length === 1 ? queue[0].info.fileName : `${queue.length}`;
   cfCopies.textContent = String(totalCopies);
   cfPaper.textContent = paperText;
@@ -1373,6 +1374,10 @@ function bindEvents() {
   });
 
   window.addEventListener("resize", updatePaperLayoutPreview);
+  const viewportEl = document.querySelector(".canvas-viewport");
+  if (viewportEl && typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(() => updatePaperLayoutPreview()).observe(viewportEl);
+  }
 
   // Tauri v2 official multi-file drag & drop API
   window.addEventListener("dragover", (e) => e.preventDefault());

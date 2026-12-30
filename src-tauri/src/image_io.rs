@@ -1,5 +1,6 @@
 use crate::color;
-use image::{DynamicImage, ImageDecoder, ImageReader, RgbImage};
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
+use image::{imageops::FilterType, DynamicImage, ImageDecoder, ImageEncoder, ImageReader, RgbImage};
 use serde::Serialize;
 use std::path::Path;
 
@@ -32,6 +33,31 @@ pub struct ImageInfoDto {
     pub original_color_type: String,
     pub page_count: u32,
     pub current_page: u32,
+    pub thumb_data_url: String,
+}
+
+fn build_thumb_data_url(rgb: &RgbImage) -> String {
+    let (w, h) = rgb.dimensions();
+    let max_dim = 96u32;
+    let thumb = if w > max_dim || h > max_dim {
+        let scale = (max_dim as f64 / w as f64).min(max_dim as f64 / h as f64);
+        let nw = ((w as f64 * scale).round() as u32).max(1);
+        let nh = ((h as f64 * scale).round() as u32).max(1);
+        image::imageops::resize(rgb, nw, nh, FilterType::Triangle)
+    } else {
+        rgb.clone()
+    };
+    let (tw, th) = thumb.dimensions();
+    let mut png_bytes = Vec::new();
+    let encoder = image::codecs::png::PngEncoder::new(&mut png_bytes);
+    if encoder
+        .write_image(thumb.as_raw(), tw, th, image::ExtendedColorType::Rgb8)
+        .is_ok()
+    {
+        format!("data:image/png;base64,{}", BASE64.encode(&png_bytes))
+    } else {
+        String::new()
+    }
 }
 
 impl LoadedImageData {
@@ -52,6 +78,7 @@ impl LoadedImageData {
             original_color_type: self.original_color_type.clone(),
             page_count: self.page_count,
             current_page: self.current_page,
+            thumb_data_url: build_thumb_data_url(&self.rgb),
         }
     }
 }

@@ -10,6 +10,7 @@ export interface ImageInfoDto {
   originalColorType: string;
   pageCount: number;
   currentPage: number;
+  thumbDataUrl: string;
 }
 
 export interface PrinterInfo {
