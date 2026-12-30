@@ -56,6 +56,14 @@
           </div>
         </div>
 
+        <!-- Multi-Image Queue Filmstrip (up to 10 images) -->
+        <div id="queue-strip" class="queue-strip hidden">
+          <div id="queue-list" class="queue-list"></div>
+          <button type="button" id="btn-queue-add" class="queue-add-btn" data-i18n="queueAddMore">
+            + Agregar
+          </button>
+        </div>
+
         <footer class="stage-footer">
           <div class="proof-controls">
             <label class="toggle-chip" id="soft-proof-chip" title="Muestra en pantalla cómo saldrán los tonos en papel con el perfil ICC elegido">
@@ -81,6 +89,21 @@
       <!-- Right: Print & Color Inspector -->
       <aside class="inspector">
         <div class="inspector-scroll">
+          <!-- Presets Section -->
+          <section class="panel-group preset-group">
+            <div class="group-header">
+              <h3 data-i18n="sectionPresets">Perfiles guardados</h3>
+              <div class="preset-header-btns">
+                <button type="button" id="btn-preset-default" class="btn-icon" title="Predeterminado al abrir" disabled>☆</button>
+                <button type="button" id="btn-preset-delete" class="btn-icon" title="Eliminar perfil" disabled>🗑</button>
+                <button type="button" id="btn-preset-save" class="btn-link" data-i18n="presetSaveBtn">+ Guardar</button>
+              </div>
+            </div>
+            <select id="sel-preset">
+              <option value="" data-i18n="presetNone">Sin perfil (configuración manual)</option>
+            </select>
+          </section>
+
           <!-- Printer Section -->
           <section class="panel-group">
             <div class="group-header">
@@ -264,7 +287,7 @@
           </span>
         </div>
         <h2 id="about-title">TruePrint</h2>
-        <div class="about-version">v0.3.7</div>
+        <div class="about-version">v0.4.0</div>
         <p class="about-subtitle" data-i18n="aboutSubtitle">
           Impresión con gestión de color ICC real para ilustraciones
         </p>
@@ -331,12 +354,14 @@
         <h2 id="confirm-print-title" data-i18n="confirmPrintTitle">Confirmar impresión</h2>
         <div class="confirm-summary">
           <div class="confirm-row"><span data-i18n="confirmPrinter">Impresora</span><strong id="cf-printer"></strong></div>
+          <div class="confirm-row"><span data-i18n="confirmFiles">Archivos</span><strong id="cf-files"></strong></div>
           <div class="confirm-row"><span data-i18n="confirmCopies">Copias</span><strong id="cf-copies"></strong></div>
           <div class="confirm-row"><span data-i18n="confirmPaper">Papel</span><strong id="cf-paper"></strong></div>
           <div class="confirm-row"><span data-i18n="confirmBorders">Bordes y ajuste</span><strong id="cf-borders"></strong></div>
           <div class="confirm-row"><span data-i18n="confirmQuality">Calidad y color</span><strong id="cf-quality"></strong></div>
           <div class="confirm-row"><span data-i18n="confirmIcc">Gestión de color</span><strong id="cf-icc"></strong></div>
         </div>
+        <div id="cf-batch-list" class="cf-batch-list hidden"></div>
         <div id="cf-borderless-hint" class="confirm-hint hidden" data-i18n="confirmBorderlessHint">
           Tip: en impresoras Canon/Epson, activa también «Sin bordes» en Preferencias… del driver.
         </div>
@@ -371,8 +396,34 @@
           <button type="button" id="btn-incoming-new-win" class="btn-secondary" data-i18n="incomingNewWindow">
             Abrir en nueva ventana
           </button>
-          <button type="button" id="btn-incoming-replace" class="btn-primary" data-i18n="incomingReplace">
+          <button type="button" id="btn-incoming-replace" class="btn-secondary" data-i18n="incomingReplace">
             Reemplazar actual
+          </button>
+          <button type="button" id="btn-incoming-add" class="btn-primary" data-i18n="incomingAddQueue">
+            Agregar a la cola
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Save Preset Modal -->
+    <div id="preset-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="preset-modal-title">
+      <div class="modal-card confirm-card">
+        <h2 id="preset-modal-title" data-i18n="presetModalTitle">Guardar perfil de configuración</h2>
+        <label class="field">
+          <span data-i18n="presetNameLabel">Nombre del perfil (ej. Afiches A3 Glossy)</span>
+          <input type="text" id="inp-preset-name" class="text-input" maxlength="48" placeholder="Afiches A3 Glossy" />
+        </label>
+        <label class="switch-row">
+          <input type="checkbox" id="chk-preset-default" checked />
+          <span data-i18n="presetSetDefault">Usar como predeterminado al abrir TruePrint</span>
+        </label>
+        <div class="update-actions">
+          <button type="button" id="btn-preset-cancel" class="btn-secondary" data-i18n="confirmCancel">
+            Cancelar
+          </button>
+          <button type="button" id="btn-preset-confirm" class="btn-primary" data-i18n="presetSaveConfirm">
+            Guardar perfil
           </button>
         </div>
       </div>

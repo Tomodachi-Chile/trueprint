@@ -13,7 +13,7 @@ use tauri::{Emitter, Manager, State};
 
 pub struct AppState {
     pub initial_file: Mutex<Option<String>>,
-    pub current_image: Mutex<Option<LoadedImageData>>,
+    pub images: Mutex<HashMap<String, LoadedImageData>>,
     pub driver_devmodes: Mutex<HashMap<String, Vec<u8>>>,
 }
 
@@ -35,24 +35,42 @@ fn get_initial_file(state: State<AppState>) -> Option<String> {
 }
 
 #[tauri::command]
-fn load_image(path: String, page: Option<u32>, state: State<AppState>) -> Result<ImageInfoDto, String> {
+fn load_image(
+    image_id: String,
+    path: String,
+    page: Option<u32>,
+    state: State<AppState>,
+) -> Result<ImageInfoDto, String> {
     let loaded = image_io::load_image_from_path(&path, page)?;
     let dto = loaded.to_dto();
     let mut guard = state
-        .current_image
+        .images
         .lock()
         .map_err(|_| "Error interno de estado".to_string())?;
-    *guard = Some(loaded);
+    if !guard.contains_key(&image_id) && guard.len() >= 10 {
+        return Err("Máximo 10 imágenes abiertas al mismo tiempo.".to_string());
+    }
+    guard.insert(image_id, loaded);
     Ok(dto)
+}
+
+#[tauri::command]
+fn remove_image(image_id: String, state: State<AppState>) -> Result<(), String> {
+    let mut guard = state
+        .images
+        .lock()
+        .map_err(|_| "Error interno de estado".to_string())?;
+    guard.remove(&image_id);
+    Ok(())
 }
 
 #[tauri::command]
 fn clear_image(state: State<AppState>) -> Result<(), String> {
     let mut guard = state
-        .current_image
+        .images
         .lock()
         .map_err(|_| "Error interno de estado".to_string())?;
-    *guard = None;
+    guard.clear();
     Ok(())
 }
 
@@ -85,13 +103,17 @@ fn inspect_custom_icc(path: String) -> Result<IccProfileInfo, String> {
 }
 
 #[tauri::command]
-fn render_preview(req: PreviewRequest, state: State<AppState>) -> Result<String, String> {
+fn render_preview(
+    image_id: String,
+    req: PreviewRequest,
+    state: State<AppState>,
+) -> Result<String, String> {
     let guard = state
-        .current_image
+        .images
         .lock()
         .map_err(|_| "Error interno de estado".to_string())?;
     let img = guard
-        .as_ref()
+        .get(&image_id)
         .ok_or_else(|| "No hay ninguna ilustración cargada.".to_string())?;
 
     color::render_preview_data_url(
@@ -132,21 +154,24 @@ fn open_driver_properties(printer_name: String, state: State<AppState>) -> Resul
 
 #[tauri::command]
 fn print_current_image(
+    image_id: String,
     settings: PrintJobSettings,
     state: State<AppState>,
 ) -> Result<PrintResult, String> {
-    let (rgb, embedded_icc, file_name) = {
+    let (rgb, embedded_icc, file_name, orig_w, orig_h) = {
         let guard = state
-            .current_image
+            .images
             .lock()
             .map_err(|_| "Error interno de estado".to_string())?;
         let img = guard
-            .as_ref()
+            .get(&image_id)
             .ok_or_else(|| "Carga una ilustración antes de imprimir.".to_string())?;
         (
             img.rgb.clone(),
             img.embedded_icc.clone(),
             img.file_name.clone(),
+            img.width,
+            img.height,
         )
     };
 
@@ -164,11 +189,7 @@ fn print_current_image(
     } else if grayscale {
         let mut raw = rgb.into_raw();
         color::convert_rgb_bytes_to_grayscale(&mut raw);
-        let (w, h) = (
-            state.current_image.lock().ok().and_then(|g| g.as_ref().map(|i| i.width)).unwrap_or(1),
-            state.current_image.lock().ok().and_then(|g| g.as_ref().map(|i| i.height)).unwrap_or(1),
-        );
-        image::RgbImage::from_raw(w, h, raw)
+        image::RgbImage::from_raw(orig_w, orig_h, raw)
             .ok_or_else(|| "Error convirtiendo imagen a blanco y negro".to_string())?
     } else {
         rgb
@@ -296,12 +317,13 @@ pub fn run() {
     builder
         .manage(AppState {
             initial_file: Mutex::new(cli_file),
-            current_image: Mutex::new(None),
+            images: Mutex::new(HashMap::new()),
             driver_devmodes: Mutex::new(HashMap::new()),
         })
         .invoke_handler(tauri::generate_handler![
             get_initial_file,
             load_image,
+            remove_image,
             clear_image,
             list_printers,
             get_printer_capabilities,

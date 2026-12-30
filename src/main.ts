@@ -6,6 +6,13 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { detectInitialLang, saveLang, TRANSLATIONS, type Lang } from "./i18n";
 import { syncAllCustomSelects, upgradeAllSelects } from "./custom-select";
 import {
+  getDefaultPresetId,
+  loadPresets,
+  savePresets,
+  setDefaultPresetId,
+  type PrintPreset,
+} from "./presets";
+import {
   checkForUpdates,
   GITHUB_REPO_URL,
   isMicrosoftStoreBuild,
@@ -23,17 +30,35 @@ import type {
   RenderingIntentOption,
 } from "./types";
 
+const MAX_QUEUE_ITEMS = 10;
+
+interface QueueItem {
+  id: string;
+  info: ImageInfoDto;
+  copies: number;
+  thumbUrl: string | null;
+}
+
 // State
 let currentLang: Lang = detectInitialLang();
-let currentImage: ImageInfoDto | null = null;
+let queue: QueueItem[] = [];
+let activeItemId: string | null = null;
+let nextItemSeq = 1;
 let currentCaps: PrinterCapabilities | null = null;
 let iccProfiles: IccProfileInfo[] = [];
 let previewRequestSeq = 0;
 let availableUpdate: UpdateHandle | null = null;
 let pendingIncomingPath: string | null = null;
+let savedPresets: PrintPreset[] = loadPresets();
+let defaultPresetId: string | null = getDefaultPresetId();
 
 function t(key: string): string {
   return TRANSLATIONS[currentLang][key] ?? TRANSLATIONS.es[key] ?? key;
+}
+
+function getActiveItem(): QueueItem | null {
+  if (!activeItemId) return null;
+  return queue.find((item) => item.id === activeItemId) ?? null;
 }
 
 // DOM Elements
@@ -53,6 +78,10 @@ const pdfPager = $<HTMLDivElement>("pdf-pager");
 const btnPagePrev = $<HTMLButtonElement>("btn-page-prev");
 const btnPageNext = $<HTMLButtonElement>("btn-page-next");
 const pdfPageIndicator = $<HTMLSpanElement>("pdf-page-indicator");
+
+const queueStrip = $<HTMLDivElement>("queue-strip");
+const queueList = $<HTMLDivElement>("queue-list");
+const btnQueueAdd = $<HTMLButtonElement>("btn-queue-add");
 
 const btnOpenImage = $<HTMLButtonElement>("btn-open-image");
 const btnClearImage = $<HTMLButtonElement>("btn-clear-image");
@@ -78,21 +107,37 @@ const updateProgressText = $<HTMLDivElement>("update-progress-text");
 const btnUpdateLater = $<HTMLButtonElement>("btn-update-later");
 const btnUpdateGithub = $<HTMLButtonElement>("btn-update-github");
 const btnUpdateDownload = $<HTMLButtonElement>("btn-update-download");
+
 const confirmPrintModal = $<HTMLDivElement>("confirm-print-modal");
 const cfPrinter = $<HTMLElement>("cf-printer");
+const cfFiles = $<HTMLElement>("cf-files");
 const cfCopies = $<HTMLElement>("cf-copies");
 const cfPaper = $<HTMLElement>("cf-paper");
 const cfBorders = $<HTMLElement>("cf-borders");
 const cfQuality = $<HTMLElement>("cf-quality");
 const cfIcc = $<HTMLElement>("cf-icc");
+const cfBatchList = $<HTMLDivElement>("cf-batch-list");
 const cfBorderlessHint = $<HTMLDivElement>("cf-borderless-hint");
 const btnConfirmCancel = $<HTMLButtonElement>("btn-confirm-cancel");
 const btnConfirmGo = $<HTMLButtonElement>("btn-confirm-go");
+
 const incomingFileModal = $<HTMLDivElement>("incoming-file-modal");
 const incomingFileName = $<HTMLElement>("incoming-file-name");
 const btnIncomingCancel = $<HTMLButtonElement>("btn-incoming-cancel");
 const btnIncomingNewWin = $<HTMLButtonElement>("btn-incoming-new-win");
 const btnIncomingReplace = $<HTMLButtonElement>("btn-incoming-replace");
+const btnIncomingAdd = $<HTMLButtonElement>("btn-incoming-add");
+
+const selPreset = $<HTMLSelectElement>("sel-preset");
+const btnPresetSave = $<HTMLButtonElement>("btn-preset-save");
+const btnPresetDefault = $<HTMLButtonElement>("btn-preset-default");
+const btnPresetDelete = $<HTMLButtonElement>("btn-preset-delete");
+const presetModal = $<HTMLDivElement>("preset-modal");
+const inpPresetName = $<HTMLInputElement>("inp-preset-name");
+const chkPresetDefault = $<HTMLInputElement>("chk-preset-default");
+const btnPresetCancel = $<HTMLButtonElement>("btn-preset-cancel");
+const btnPresetConfirm = $<HTMLButtonElement>("btn-preset-confirm");
+
 const btnRefreshPrinters = $<HTMLButtonElement>("btn-refresh-printers");
 const btnDriverProps = $<HTMLButtonElement>("btn-driver-props");
 const btnLoadIcc = $<HTMLButtonElement>("btn-load-icc");
@@ -141,6 +186,8 @@ function applyLanguage(lang: Lang, persist = false) {
   btnLangEn.classList.toggle("active", lang === "en");
   softProofChip.title = t("softProofTip");
   gamutChip.title = t("gamutWarningTip");
+  btnPresetDefault.title = t("presetDefaultTitle");
+  btnPresetDelete.title = t("presetDeleteTitle");
 
   document.querySelectorAll<HTMLElement>("[data-i18n]").forEach((el) => {
     const key = el.dataset.i18n;
@@ -149,17 +196,9 @@ function applyLanguage(lang: Lang, persist = false) {
     }
   });
 
-  if (currentImage) {
-    if (currentImage.hasEmbeddedIcc || currentImage.embeddedIccName) {
-      embeddedIccBadge.textContent = currentImage.hasEmbeddedIcc
-        ? `ICC: ${currentImage.embeddedIccName ?? "Embedded"}`
-        : currentImage.embeddedIccName ?? t("noEmbeddedIcc");
-    } else {
-      embeddedIccBadge.textContent = t("noEmbeddedIcc");
-    }
-    if (currentImage.pageCount > 1) {
-      pdfPageIndicator.textContent = `${t("pageLabel")} ${currentImage.currentPage} / ${currentImage.pageCount}`;
-    }
+  const active = getActiveItem();
+  if (active) {
+    updateActiveImageHeader(active);
     updatePaperLayoutPreview();
   }
   if (iccProfiles.length > 0 && selTargetIcc.options.length > 0) {
@@ -171,17 +210,18 @@ function applyLanguage(lang: Lang, persist = false) {
   if (selPaperBin.options.length > 0) {
     selPaperBin.options[0].textContent = t("autoBin");
   }
+  if (selPreset.options.length > 0) {
+    selPreset.options[0].textContent = t("presetNone");
+  }
   if (availableUpdate) {
     updatePillText.textContent = `${t("updateAvailablePill")} v${availableUpdate.latestVersion}`;
   }
+  renderQueueStrip();
   syncAllCustomSelects();
 }
 
 function escapeHtml(raw: string): string {
-  return raw
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+  return raw.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 function formatInlineMarkdown(line: string): string {
@@ -277,6 +317,348 @@ function clearStatus() {
   statusBanner.className = "status-banner hidden";
 }
 
+// ---- Presets ----
+function populatePresetSelect(selectedId?: string) {
+  const prev = selectedId ?? selPreset.value;
+  selPreset.innerHTML = "";
+  const noneOpt = document.createElement("option");
+  noneOpt.value = "";
+  noneOpt.textContent = t("presetNone");
+  selPreset.appendChild(noneOpt);
+
+  for (const p of savedPresets) {
+    const opt = document.createElement("option");
+    opt.value = p.id;
+    opt.textContent = p.id === defaultPresetId ? `★ ${p.name}` : p.name;
+    selPreset.appendChild(opt);
+  }
+
+  if (prev && savedPresets.some((p) => p.id === prev)) {
+    selPreset.value = prev;
+  } else {
+    selPreset.value = "";
+  }
+  updatePresetActionButtons();
+  syncAllCustomSelects();
+}
+
+function updatePresetActionButtons() {
+  const selId = selPreset.value;
+  const hasSelection = Boolean(selId);
+  btnPresetDefault.disabled = !hasSelection;
+  btnPresetDelete.disabled = !hasSelection;
+  const isDef = hasSelection && selId === defaultPresetId;
+  btnPresetDefault.textContent = isDef ? "★" : "☆";
+  btnPresetDefault.classList.toggle("is-default", isDef);
+}
+
+function captureCurrentSettingsAsPreset(name: string, existingId?: string): PrintPreset {
+  return {
+    id: existingId ?? `preset-${Date.now()}`,
+    name: name.trim(),
+    printerName: selPrinter.value,
+    colorMode: selColorMode.value as "color" | "grayscale",
+    printQuality: selQuality.value || "high",
+    paperSizeId: selPaperSize.value,
+    mediaTypeId: selMediaType.value,
+    paperBinId: selPaperBin.value,
+    duplex: selDuplex.value as "simplex" | "vertical" | "horizontal",
+    orientation: selOrientation.value as "auto" | "portrait" | "landscape",
+    scaleMode: selScaleMode.value as "fit" | "fill" | "actual",
+    borderless: chkBorderless.checked,
+    marginMm: Number(inpMargin.value) || 0,
+    colorMgmtMode: selColorMgmt.value as "auto" | "paper-icc",
+    sourceProfileOverride: selSourceProfile.value,
+    targetIccPath: selTargetIcc.value,
+    renderingIntent: selIntent.value as RenderingIntentOption,
+    blackPointCompensation: chkBpc.checked,
+  };
+}
+
+function setSelectIfOptionExists(sel: HTMLSelectElement, val: string) {
+  if (Array.from(sel.options).some((o) => o.value === val)) {
+    sel.value = val;
+  }
+}
+
+async function applyPreset(preset: PrintPreset, silent = false) {
+  if (preset.printerName && Array.from(selPrinter.options).some((o) => o.value === preset.printerName)) {
+    if (selPrinter.value !== preset.printerName) {
+      selPrinter.value = preset.printerName;
+      await loadPrinterCapabilities(preset.printerName);
+    }
+  }
+
+  setSelectIfOptionExists(selColorMode, preset.colorMode);
+  setSelectIfOptionExists(selQuality, preset.printQuality);
+  setSelectIfOptionExists(selPaperSize, preset.paperSizeId);
+  setSelectIfOptionExists(selMediaType, preset.mediaTypeId);
+  setSelectIfOptionExists(selPaperBin, preset.paperBinId);
+  setSelectIfOptionExists(selDuplex, preset.duplex);
+  setSelectIfOptionExists(selOrientation, preset.orientation);
+  setSelectIfOptionExists(selScaleMode, preset.scaleMode);
+
+  chkBorderless.checked = preset.borderless;
+  marginField.classList.toggle("disabled-block", preset.borderless);
+  inpMargin.value = String(preset.marginMm);
+  marginValLabel.textContent = `${preset.marginMm} mm`;
+
+  setSelectIfOptionExists(selColorMgmt, preset.colorMgmtMode);
+  const isPaperIcc = selColorMgmt.value === "paper-icc";
+  targetIccField.classList.toggle("hidden", !isPaperIcc);
+  setSelectIfOptionExists(selSourceProfile, preset.sourceProfileOverride);
+  setSelectIfOptionExists(selTargetIcc, preset.targetIccPath);
+  setSelectIfOptionExists(selIntent, preset.renderingIntent);
+  chkBpc.checked = preset.blackPointCompensation;
+
+  syncAllCustomSelects();
+  updatePaperLayoutPreview();
+  if (getActiveItem()) {
+    await refreshColorPreview();
+  }
+  if (!silent) {
+    showStatus(`${t("presetAppliedMsg")} ${preset.name}`, "info");
+  }
+}
+
+// ---- Multi-image queue ----
+function updateActiveImageHeader(item: QueueItem) {
+  const { info } = item;
+  if (info.hasEmbeddedIcc) {
+    embeddedIccBadge.textContent = `ICC: ${info.embeddedIccName ?? "Embedded"}`;
+    embeddedIccBadge.classList.add("has-icc");
+  } else if (info.embeddedIccName) {
+    embeddedIccBadge.textContent = info.embeddedIccName;
+    embeddedIccBadge.classList.add("has-icc");
+  } else {
+    embeddedIccBadge.textContent = t("noEmbeddedIcc");
+    embeddedIccBadge.classList.remove("has-icc");
+  }
+
+  if (info.pageCount > 1) {
+    pdfPager.classList.remove("hidden");
+    pdfPageIndicator.textContent = `${t("pageLabel")} ${info.currentPage} / ${info.pageCount}`;
+    btnPagePrev.disabled = info.currentPage <= 1;
+    btnPageNext.disabled = info.currentPage >= info.pageCount;
+  } else {
+    pdfPager.classList.add("hidden");
+  }
+
+  const cmW = ((info.width / 300) * 2.54).toFixed(1);
+  const cmH = ((info.height / 300) * 2.54).toFixed(1);
+  fileDims.textContent = `${info.fileName} · ${info.width}×${info.height} px (${cmW}×${cmH} cm @ 300 DPI)`;
+  inpCopies.value = String(item.copies);
+}
+
+function updatePrintButtonLabel() {
+  if (queue.length === 0) {
+    btnPrint.disabled = true;
+    btnPrint.textContent = t("printBtn");
+    return;
+  }
+  btnPrint.disabled = selPrinter.options.length === 0 || !selPrinter.value;
+  const totalCopies = queue.reduce((sum, it) => sum + it.copies, 0);
+  if (queue.length > 1) {
+    btnPrint.textContent = `${t("printBtn")} (${queue.length} · ${totalCopies}×)`;
+  } else {
+    btnPrint.textContent = t("printBtn");
+  }
+}
+
+function renderQueueStrip() {
+  if (queue.length === 0) {
+    queueStrip.classList.add("hidden");
+    return;
+  }
+  queueStrip.classList.remove("hidden");
+  queueList.innerHTML = "";
+
+  for (const item of queue) {
+    const card = document.createElement("div");
+    card.className = item.id === activeItemId ? "queue-item active" : "queue-item";
+
+    const thumb = document.createElement("img");
+    thumb.className = "queue-thumb";
+    thumb.alt = item.info.fileName;
+    if (item.thumbUrl) thumb.src = item.thumbUrl;
+
+    const infoCol = document.createElement("div");
+    infoCol.className = "queue-info";
+
+    const nameEl = document.createElement("div");
+    nameEl.className = "queue-name";
+    nameEl.textContent = item.info.fileName;
+    nameEl.title = item.info.fileName;
+
+    const copiesRow = document.createElement("div");
+    copiesRow.className = "queue-copies-row";
+
+    const decBtn = document.createElement("button");
+    decBtn.type = "button";
+    decBtn.className = "queue-mini-btn";
+    decBtn.textContent = "−";
+    decBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      item.copies = Math.max(1, item.copies - 1);
+      if (item.id === activeItemId) inpCopies.value = String(item.copies);
+      renderQueueStrip();
+      updatePrintButtonLabel();
+    });
+
+    const badge = document.createElement("span");
+    badge.className = "queue-copies-badge";
+    badge.textContent = `×${item.copies}`;
+
+    const incBtn = document.createElement("button");
+    incBtn.type = "button";
+    incBtn.className = "queue-mini-btn";
+    incBtn.textContent = "+";
+    incBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      item.copies = Math.min(99, item.copies + 1);
+      if (item.id === activeItemId) inpCopies.value = String(item.copies);
+      renderQueueStrip();
+      updatePrintButtonLabel();
+    });
+
+    copiesRow.appendChild(decBtn);
+    copiesRow.appendChild(badge);
+    copiesRow.appendChild(incBtn);
+
+    infoCol.appendChild(nameEl);
+    infoCol.appendChild(copiesRow);
+
+    const rmBtn = document.createElement("button");
+    rmBtn.type = "button";
+    rmBtn.className = "queue-remove-btn";
+    rmBtn.textContent = "✕";
+    rmBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      void removeQueueItem(item.id);
+    });
+
+    card.appendChild(thumb);
+    card.appendChild(infoCol);
+    card.appendChild(rmBtn);
+    card.addEventListener("click", () => {
+      if (activeItemId !== item.id) {
+        void selectQueueItem(item.id);
+      }
+    });
+
+    queueList.appendChild(card);
+  }
+
+  btnQueueAdd.textContent = `${t("queueAddMore")} (${queue.length}/${MAX_QUEUE_ITEMS})`;
+  btnQueueAdd.disabled = queue.length >= MAX_QUEUE_ITEMS;
+  updatePrintButtonLabel();
+}
+
+async function selectQueueItem(id: string) {
+  const item = queue.find((q) => q.id === id);
+  if (!item) return;
+  activeItemId = id;
+  emptyState.classList.add("hidden");
+  paperWrapper.classList.remove("hidden");
+  btnClearImage.classList.remove("hidden");
+  updateActiveImageHeader(item);
+  renderQueueStrip();
+  await refreshColorPreview();
+}
+
+async function removeQueueItem(id: string) {
+  await invoke("remove_image", { imageId: id }).catch(() => {});
+  const idx = queue.findIndex((q) => q.id === id);
+  if (idx !== -1) queue.splice(idx, 1);
+
+  if (queue.length === 0) {
+    activeItemId = null;
+    previewImg.removeAttribute("src");
+    paperWrapper.classList.add("hidden");
+    pdfPager.classList.add("hidden");
+    emptyState.classList.remove("hidden");
+    btnClearImage.classList.add("hidden");
+    embeddedIccBadge.textContent = t("noImage");
+    embeddedIccBadge.classList.remove("has-icc");
+    fileDims.textContent = "";
+    renderQueueStrip();
+    updatePrintButtonLabel();
+    clearStatus();
+    return;
+  }
+
+  if (activeItemId === id) {
+    const nextItem = queue[Math.min(idx, queue.length - 1)];
+    await selectQueueItem(nextItem.id);
+  } else {
+    renderQueueStrip();
+  }
+}
+
+async function clearAllImages() {
+  await invoke("clear_image").catch(() => {});
+  queue = [];
+  activeItemId = null;
+  previewImg.removeAttribute("src");
+  paperWrapper.classList.add("hidden");
+  pdfPager.classList.add("hidden");
+  emptyState.classList.remove("hidden");
+  btnClearImage.classList.add("hidden");
+  embeddedIccBadge.textContent = t("noImage");
+  embeddedIccBadge.classList.remove("has-icc");
+  fileDims.textContent = "";
+  renderQueueStrip();
+  updatePrintButtonLabel();
+  clearStatus();
+}
+
+async function addImagesToQueue(paths: string[], replaceAll = false) {
+  clearStatus();
+  if (replaceAll) {
+    await invoke("clear_image").catch(() => {});
+    queue = [];
+    activeItemId = null;
+  }
+
+  let lastLoadedId: string | null = null;
+  for (const path of paths) {
+    if (queue.length >= MAX_QUEUE_ITEMS) {
+      showStatus(t("queueMaxReached"), "info");
+      break;
+    }
+    const id = `img-${nextItemSeq++}`;
+    try {
+      const info = await invoke<ImageInfoDto>("load_image", { imageId: id, path, page: null });
+      const item: QueueItem = { id, info, copies: 1, thumbUrl: null };
+      queue.push(item);
+      lastLoadedId = id;
+    } catch (err) {
+      showStatus(`No se pudo cargar ${path.split(/[\\/]/).pop()}: ${err}`, "error");
+    }
+  }
+
+  if (lastLoadedId) {
+    await selectQueueItem(lastLoadedId);
+  }
+}
+
+async function changePdfPage(newPage: number) {
+  const active = getActiveItem();
+  if (!active) return;
+  try {
+    const info = await invoke<ImageInfoDto>("load_image", {
+      imageId: active.id,
+      path: active.info.path,
+      page: newPage,
+    });
+    active.info = info;
+    updateActiveImageHeader(active);
+    await refreshColorPreview();
+  } catch (err) {
+    showStatus(String(err), "error");
+  }
+}
+
 function getSelectedPaperDimensionsMm(): { w: number; h: number; label: string } {
   const selectedId = Number(selPaperSize.value);
   const found = currentCaps?.paperSizes.find((p) => p.id === selectedId);
@@ -284,10 +666,11 @@ function getSelectedPaperDimensionsMm(): { w: number; h: number; label: string }
   let h = found?.heightMm ?? currentCaps?.physicalHeightMm ?? 297;
   const label = found?.name ?? "A4";
 
+  const active = getActiveItem();
   const orient = selOrientation.value;
   const wantLandscape =
     orient === "landscape" ||
-    (orient === "auto" && currentImage !== null && currentImage.width > currentImage.height);
+    (orient === "auto" && active !== null && active.info.width > active.info.height);
 
   if (wantLandscape && w < h) {
     [w, h] = [h, w];
@@ -299,12 +682,13 @@ function getSelectedPaperDimensionsMm(): { w: number; h: number; label: string }
 }
 
 function updatePaperLayoutPreview() {
-  if (!currentImage) return;
+  const active = getActiveItem();
+  if (!active) return;
 
   const { w: paperW, h: paperH, label } = getSelectedPaperDimensionsMm();
   const viewport = document.querySelector(".canvas-viewport") as HTMLElement;
-  const maxW = Math.max(240, viewport.clientWidth - 64);
-  const maxH = Math.max(240, viewport.clientHeight - 86);
+  const maxW = Math.max(220, viewport.clientWidth - 56);
+  const maxH = Math.max(200, viewport.clientHeight - 76);
 
   const scale = Math.min(maxW / paperW, maxH / paperH);
   const sheetW = Math.round(paperW * scale);
@@ -335,15 +719,14 @@ function updatePaperLayoutPreview() {
     marginGuide.style.height = `${boxH}px`;
   }
 
-  // Image sizing inside printableBox
   const scaleMode = selScaleMode.value;
   if (scaleMode === "fill") {
     previewImg.style.width = "100%";
     previewImg.style.height = "100%";
     previewImg.style.objectFit = "cover";
   } else if (scaleMode === "actual") {
-    const imgPhysWmm = (currentImage.width / 300) * 25.4;
-    const imgPhysHmm = (currentImage.height / 300) * 25.4;
+    const imgPhysWmm = (active.info.width / 300) * 25.4;
+    const imgPhysHmm = (active.info.height / 300) * 25.4;
     const targetW = Math.min(boxW, Math.round(imgPhysWmm * scale));
     const targetH = Math.min(boxH, Math.round(imgPhysHmm * scale));
     previewImg.style.width = `${targetW}px`;
@@ -360,7 +743,8 @@ function updatePaperLayoutPreview() {
 }
 
 async function refreshColorPreview() {
-  if (!currentImage) return;
+  const active = getActiveItem();
+  if (!active) return;
   const seq = ++previewRequestSeq;
 
   const isPaperIccMode = selColorMgmt.value === "paper-icc";
@@ -376,70 +760,18 @@ async function refreshColorPreview() {
   };
 
   try {
-    const dataUrl = await invoke<string>("render_preview", { req });
+    const dataUrl = await invoke<string>("render_preview", { imageId: active.id, req });
     if (seq === previewRequestSeq) {
       previewImg.src = dataUrl;
+      if (!active.thumbUrl) {
+        active.thumbUrl = dataUrl;
+        renderQueueStrip();
+      }
       updatePaperLayoutPreview();
     }
   } catch (err) {
     showStatus(String(err), "error");
   }
-}
-
-async function loadImagePath(path: string, page?: number) {
-  clearStatus();
-  try {
-    const info = await invoke<ImageInfoDto>("load_image", { path, page: page ?? null });
-    currentImage = info;
-
-    emptyState.classList.add("hidden");
-    paperWrapper.classList.remove("hidden");
-    btnClearImage.classList.remove("hidden");
-    btnPrint.disabled = selPrinter.options.length === 0;
-
-    if (info.hasEmbeddedIcc) {
-      embeddedIccBadge.textContent = `ICC: ${info.embeddedIccName ?? "Embedded"}`;
-      embeddedIccBadge.classList.add("has-icc");
-    } else if (info.embeddedIccName) {
-      embeddedIccBadge.textContent = info.embeddedIccName;
-      embeddedIccBadge.classList.add("has-icc");
-    } else {
-      embeddedIccBadge.textContent = t("noEmbeddedIcc");
-      embeddedIccBadge.classList.remove("has-icc");
-    }
-
-    if (info.pageCount > 1) {
-      pdfPager.classList.remove("hidden");
-      pdfPageIndicator.textContent = `${t("pageLabel")} ${info.currentPage} / ${info.pageCount}`;
-      btnPagePrev.disabled = info.currentPage <= 1;
-      btnPageNext.disabled = info.currentPage >= info.pageCount;
-    } else {
-      pdfPager.classList.add("hidden");
-    }
-
-    const cmW = ((info.width / 300) * 2.54).toFixed(1);
-    const cmH = ((info.height / 300) * 2.54).toFixed(1);
-    fileDims.textContent = `${info.fileName} · ${info.width}×${info.height} px (${cmW}×${cmH} cm @ 300 DPI)`;
-
-    await refreshColorPreview();
-  } catch (err) {
-    showStatus(`No se pudo cargar el archivo: ${err}`, "error");
-  }
-}
-
-async function clearCurrentImage() {
-  await invoke("clear_image").catch(() => {});
-  currentImage = null;
-  previewImg.removeAttribute("src");
-  paperWrapper.classList.add("hidden");
-  pdfPager.classList.add("hidden");
-  emptyState.classList.remove("hidden");
-  btnClearImage.classList.add("hidden");
-  btnPrint.disabled = true;
-  embeddedIccBadge.textContent = t("noImage");
-  embeddedIccBadge.classList.remove("has-icc");
-  fileDims.textContent = "";
-  clearStatus();
 }
 
 function populateIccSelect(profiles: IccProfileInfo[], keepValue?: string) {
@@ -462,7 +794,6 @@ function populateIccSelect(profiles: IccProfileInfo[], keepValue?: string) {
   if (keepValue && profiles.some((p) => p.path === keepValue)) {
     selTargetIcc.value = keepValue;
   } else {
-    // Auto-select first printer-associated RGB profile if available
     const assocRgb = profiles.find((p) => p.printerAssociated && p.colorSpace === "RGB");
     if (assocRgb) {
       selTargetIcc.value = assocRgb.path;
@@ -475,12 +806,11 @@ async function loadPrinterCapabilities(printerName: string) {
     const caps = await invoke<PrinterCapabilities>("get_printer_capabilities", { printerName });
     currentCaps = caps;
 
-    // Paper sizes
     selPaperSize.innerHTML = "";
     if (caps.paperSizes.length === 0) {
       const opt = document.createElement("option");
       opt.value = "";
-      opt.textContent = "Tamaño por defecto del driver";
+      opt.textContent = t("driverDefaultPaper");
       selPaperSize.appendChild(opt);
     } else {
       for (const ps of caps.paperSizes) {
@@ -492,7 +822,6 @@ async function loadPrinterCapabilities(printerName: string) {
           : `${ps.name} (${Math.round(ps.widthMm)}×${Math.round(ps.heightMm)} mm)`;
         selPaperSize.appendChild(opt);
       }
-      // Prefer A4 or Letter if present
       const preferred =
         caps.paperSizes.find((p) => p.id === 9 || p.name.toUpperCase().includes("A4")) ??
         caps.paperSizes.find((p) => p.id === 1 || p.name.toUpperCase().includes("LETTER"));
@@ -501,11 +830,10 @@ async function loadPrinterCapabilities(printerName: string) {
       }
     }
 
-    // Media types
     selMediaType.innerHTML = "";
     const autoMedia = document.createElement("option");
     autoMedia.value = "";
-    autoMedia.textContent = "Según preferencias del driver";
+    autoMedia.textContent = t("driverDefaultMedia");
     selMediaType.appendChild(autoMedia);
 
     for (const mt of caps.mediaTypes) {
@@ -515,11 +843,10 @@ async function loadPrinterCapabilities(printerName: string) {
       selMediaType.appendChild(opt);
     }
 
-    // Paper bins / trays
     selPaperBin.innerHTML = "";
     const autoBin = document.createElement("option");
     autoBin.value = "";
-    autoBin.textContent = "Automática (driver)";
+    autoBin.textContent = t("autoBin");
     selPaperBin.appendChild(autoBin);
     if (caps.paperBins.length > 0) {
       binField.classList.remove("hidden");
@@ -533,13 +860,11 @@ async function loadPrinterCapabilities(printerName: string) {
       binField.classList.add("hidden");
     }
 
-    // Duplex support
     duplexField.classList.toggle("hidden", !caps.supportsDuplex);
     if (!caps.supportsDuplex) {
       selDuplex.value = "simplex";
     }
 
-    // Quality presets + exact printer DPIs (default: High for art/illustrations)
     const prevQuality = selQuality.value || "high";
     selQuality.innerHTML = "";
     const presets: Array<[string, string]> = [
@@ -563,19 +888,18 @@ async function loadPrinterCapabilities(printerName: string) {
       ? prevQuality
       : "high";
 
-    // Default margin
     const defMargin = Math.min(30, Math.max(0, Math.round(caps.defaultMarginMm)));
     inpMargin.value = String(defMargin);
     marginValLabel.textContent = `${defMargin} mm`;
 
-    // ICC profiles associated with this printer
     const profiles = await invoke<IccProfileInfo[]>("list_icc_profiles", {
       associatedPaths: caps.associatedIccProfiles,
     });
     populateIccSelect(profiles);
 
+    syncAllCustomSelects();
     updatePaperLayoutPreview();
-    if (currentImage) {
+    if (getActiveItem()) {
       await refreshColorPreview();
     }
   } catch (err) {
@@ -591,29 +915,29 @@ async function loadPrinters() {
     if (printers.length === 0) {
       const opt = document.createElement("option");
       opt.value = "";
-      opt.textContent = "No se detectaron impresoras";
+      opt.textContent = t("noPrinters");
       selPrinter.appendChild(opt);
-      btnPrint.disabled = true;
+      updatePrintButtonLabel();
       return;
     }
 
     for (const pr of printers) {
       const opt = document.createElement("option");
       opt.value = pr.name;
-      opt.textContent = pr.isDefault ? `${pr.name} (Predeterminada)` : pr.name;
+      opt.textContent = pr.isDefault ? `${pr.name} (${t("defaultPrinterTag")})` : pr.name;
       selPrinter.appendChild(opt);
     }
 
-    btnPrint.disabled = !currentImage;
+    updatePrintButtonLabel();
     await loadPrinterCapabilities(printers[0].name);
   } catch (err) {
     showStatus(`Error al listar impresoras: ${err}`, "error");
   }
 }
 
-async function pickImageFile() {
+async function pickImageFiles() {
   const selected = await open({
-    multiple: false,
+    multiple: true,
     filters: [
       {
         name: "Imágenes, SVG, PDF y PSD",
@@ -622,7 +946,9 @@ async function pickImageFile() {
     ],
   });
   if (typeof selected === "string") {
-    await loadImagePath(selected);
+    await addImagesToQueue([selected]);
+  } else if (Array.isArray(selected) && selected.length > 0) {
+    await addImagesToQueue(selected);
   }
 }
 
@@ -636,6 +962,7 @@ async function pickCustomIccFile() {
       const info = await invoke<IccProfileInfo>("inspect_custom_icc", { path: selected });
       const updated = [info, ...iccProfiles.filter((p) => p.path !== info.path)];
       populateIccSelect(updated, info.path);
+      syncAllCustomSelects();
       showStatus(`Perfil cargado: ${info.name} [${info.colorSpace}]`, "info");
       await refreshColorPreview();
     } catch (err) {
@@ -649,9 +976,9 @@ function selectedOptionText(sel: HTMLSelectElement): string {
 }
 
 function openConfirmPrintModal() {
-  if (!currentImage || !selPrinter.value) return;
+  if (queue.length === 0 || !selPrinter.value) return;
 
-  const copies = Math.max(1, Math.min(99, Number(inpCopies.value) || 1));
+  const totalCopies = queue.reduce((sum, it) => sum + it.copies, 0);
   const paperText = `${selectedOptionText(selPaperSize)} · ${selectedOptionText(selMediaType)}`;
   const borderText = chkBorderless.checked
     ? `${t("borderlessTag")} · ${selectedOptionText(selScaleMode)}`
@@ -663,26 +990,44 @@ function openConfirmPrintModal() {
     : t("confirmIccDriver");
 
   cfPrinter.textContent = selPrinter.value;
-  cfCopies.textContent = String(copies);
+  cfFiles.textContent = queue.length === 1 ? queue[0].info.fileName : `${queue.length}`;
+  cfCopies.textContent = String(totalCopies);
   cfPaper.textContent = paperText;
   cfBorders.textContent = borderText;
   cfQuality.textContent = qualityText;
   cfIcc.textContent = iccText;
   cfBorderlessHint.classList.toggle("hidden", !chkBorderless.checked);
 
+  if (queue.length > 1) {
+    cfBatchList.innerHTML = "";
+    for (const item of queue) {
+      const row = document.createElement("div");
+      row.className = "cf-batch-row";
+      const nm = document.createElement("span");
+      nm.textContent = item.info.fileName;
+      const cp = document.createElement("strong");
+      cp.textContent = `×${item.copies}`;
+      row.appendChild(nm);
+      row.appendChild(cp);
+      cfBatchList.appendChild(row);
+    }
+    cfBatchList.classList.remove("hidden");
+  } else {
+    cfBatchList.classList.add("hidden");
+  }
+
   confirmPrintModal.classList.remove("hidden");
 }
 
 async function handlePrint() {
-  if (!currentImage || !selPrinter.value) return;
+  if (queue.length === 0 || !selPrinter.value) return;
   confirmPrintModal.classList.add("hidden");
 
   btnPrint.disabled = true;
   btnPrint.textContent = t("printingBtn");
-  showStatus(t("printingStatus"), "info");
 
   const isPaperIccMode = selColorMgmt.value === "paper-icc";
-  const settings: PrintJobSettings = {
+  const baseSettings: Omit<PrintJobSettings, "copies"> = {
     printerName: selPrinter.value,
     paperSizeId: selPaperSize.value ? Number(selPaperSize.value) : null,
     mediaTypeId: selMediaType.value ? Number(selMediaType.value) : null,
@@ -694,7 +1039,6 @@ async function handlePrint() {
     borderless: chkBorderless.checked,
     marginMm: chkBorderless.checked ? 0 : Number(inpMargin.value),
     scaleMode: selScaleMode.value as "fit" | "fill" | "actual",
-    copies: Math.max(1, Math.min(99, Number(inpCopies.value) || 1)),
     colorManagedByApp: true,
     disableDriverColorMgmt: isPaperIccMode && Boolean(selTargetIcc.value),
     sourceProfileOverride: selSourceProfile.value,
@@ -704,30 +1048,136 @@ async function handlePrint() {
   };
 
   try {
-    const res = await invoke<PrintResult>("print_current_image", { settings });
-    showStatus(res.message, "success");
+    let lastMsg = "";
+    for (let i = 0; i < queue.length; i++) {
+      const item = queue[i];
+      if (queue.length > 1) {
+        showStatus(
+          `${t("printingBatch")} ${i + 1}/${queue.length}: ${item.info.fileName} (×${item.copies})…`,
+          "info"
+        );
+      } else {
+        showStatus(t("printingStatus"), "info");
+      }
+
+      const settings: PrintJobSettings = {
+        ...baseSettings,
+        copies: Math.max(1, Math.min(99, item.copies)),
+      };
+      const res = await invoke<PrintResult>("print_current_image", {
+        imageId: item.id,
+        settings,
+      });
+      lastMsg = res.message;
+    }
+
+    if (queue.length > 1) {
+      const totalCopies = queue.reduce((sum, it) => sum + it.copies, 0);
+      showStatus(
+        `${queue.length} archivos enviados (${totalCopies} copias) a '${selPrinter.value}'.`,
+        "success"
+      );
+    } else {
+      showStatus(lastMsg, "success");
+    }
   } catch (err) {
     showStatus(`Error al imprimir: ${err}`, "error");
   } finally {
-    btnPrint.disabled = false;
-    btnPrint.textContent = t("printBtn");
+    updatePrintButtonLabel();
   }
 }
 
 function bindEvents() {
-  btnOpenImage.addEventListener("click", pickImageFile);
-  btnClearImage.addEventListener("click", clearCurrentImage);
-  btnOpenEmpty.addEventListener("click", pickImageFile);
+  btnOpenImage.addEventListener("click", pickImageFiles);
+  btnClearImage.addEventListener("click", clearAllImages);
+  btnOpenEmpty.addEventListener("click", pickImageFiles);
+  btnQueueAdd.addEventListener("click", pickImageFiles);
+
   btnPagePrev.addEventListener("click", () => {
-    if (currentImage && currentImage.currentPage > 1) {
-      loadImagePath(currentImage.path, currentImage.currentPage - 1);
+    const active = getActiveItem();
+    if (active && active.info.currentPage > 1) {
+      void changePdfPage(active.info.currentPage - 1);
     }
   });
   btnPageNext.addEventListener("click", () => {
-    if (currentImage && currentImage.currentPage < currentImage.pageCount) {
-      loadImagePath(currentImage.path, currentImage.currentPage + 1);
+    const active = getActiveItem();
+    if (active && active.info.currentPage < active.info.pageCount) {
+      void changePdfPage(active.info.currentPage + 1);
     }
   });
+
+  // Presets
+  selPreset.addEventListener("change", () => {
+    updatePresetActionButtons();
+    const found = savedPresets.find((p) => p.id === selPreset.value);
+    if (found) {
+      void applyPreset(found, false);
+    }
+  });
+
+  btnPresetSave.addEventListener("click", () => {
+    const existing = savedPresets.find((p) => p.id === selPreset.value);
+    inpPresetName.value = existing?.name ?? "";
+    chkPresetDefault.checked = existing ? existing.id === defaultPresetId : savedPresets.length === 0;
+    presetModal.classList.remove("hidden");
+    setTimeout(() => inpPresetName.focus(), 40);
+  });
+
+  btnPresetCancel.addEventListener("click", () => presetModal.classList.add("hidden"));
+  presetModal.addEventListener("click", (e) => {
+    if (e.target === presetModal) presetModal.classList.add("hidden");
+  });
+
+  btnPresetConfirm.addEventListener("click", () => {
+    const name = inpPresetName.value.trim();
+    if (!name) return;
+    const existingByName = savedPresets.find(
+      (p) => p.name.toLowerCase() === name.toLowerCase()
+    );
+    const preset = captureCurrentSettingsAsPreset(name, existingByName?.id);
+    if (existingByName) {
+      savedPresets = savedPresets.map((p) => (p.id === existingByName.id ? preset : p));
+    } else {
+      savedPresets.push(preset);
+    }
+    savePresets(savedPresets);
+    if (chkPresetDefault.checked) {
+      defaultPresetId = preset.id;
+      setDefaultPresetId(preset.id);
+    }
+    populatePresetSelect(preset.id);
+    presetModal.classList.add("hidden");
+    showStatus(`${t("presetSavedMsg")} ${preset.name}`, "success");
+  });
+
+  btnPresetDefault.addEventListener("click", () => {
+    const id = selPreset.value;
+    if (!id) return;
+    if (defaultPresetId === id) {
+      defaultPresetId = null;
+      setDefaultPresetId(null);
+    } else {
+      defaultPresetId = id;
+      setDefaultPresetId(id);
+      showStatus(t("presetDefaultSetMsg"), "info");
+    }
+    populatePresetSelect(id);
+  });
+
+  btnPresetDelete.addEventListener("click", () => {
+    const id = selPreset.value;
+    if (!id) return;
+    savedPresets = savedPresets.filter((p) => p.id !== id);
+    savePresets(savedPresets);
+    if (defaultPresetId === id) {
+      defaultPresetId = null;
+      setDefaultPresetId(null);
+    }
+    populatePresetSelect("");
+    showStatus(t("presetDeletedMsg"), "info");
+  });
+
+  // Language & About & Updater
   btnLangEs.addEventListener("click", () => applyLanguage("es", true));
   btnLangEn.addEventListener("click", () => applyLanguage("en", true));
   btnAbout.addEventListener("click", () => aboutModal.classList.remove("hidden"));
@@ -773,6 +1223,7 @@ function bindEvents() {
       btnUpdateLater.disabled = false;
     }
   });
+
   btnRefreshPrinters.addEventListener("click", loadPrinters);
   btnLoadIcc.addEventListener("click", pickCustomIccFile);
   btnPrint.addEventListener("click", openConfirmPrintModal);
@@ -782,6 +1233,7 @@ function bindEvents() {
   });
   btnConfirmGo.addEventListener("click", handlePrint);
 
+  // Incoming right-click file prompt
   btnIncomingCancel.addEventListener("click", () => {
     pendingIncomingPath = null;
     incomingFileModal.classList.add("hidden");
@@ -792,11 +1244,17 @@ function bindEvents() {
       incomingFileModal.classList.add("hidden");
     }
   });
+  btnIncomingAdd.addEventListener("click", () => {
+    const p = pendingIncomingPath;
+    pendingIncomingPath = null;
+    incomingFileModal.classList.add("hidden");
+    if (p) void addImagesToQueue([p], false);
+  });
   btnIncomingReplace.addEventListener("click", () => {
     const p = pendingIncomingPath;
     pendingIncomingPath = null;
     incomingFileModal.classList.add("hidden");
-    if (p) loadImagePath(p);
+    if (p) void addImagesToQueue([p], true);
   });
   btnIncomingNewWin.addEventListener("click", async () => {
     const p = pendingIncomingPath;
@@ -811,33 +1269,40 @@ function bindEvents() {
     }
   });
 
-  // Listen for right-click "Print with TruePrint" when an instance is already running
   listen<string>("incoming-file", (event) => {
     const newPath = event.payload;
     if (!newPath) return;
-    if (!currentImage) {
-      loadImagePath(newPath);
+    if (queue.length === 0) {
+      void addImagesToQueue([newPath], false);
     } else {
       pendingIncomingPath = newPath;
       const baseName = newPath.split(/[\\/]/).pop() ?? newPath;
       incomingFileName.textContent = baseName;
+      btnIncomingAdd.disabled = queue.length >= MAX_QUEUE_ITEMS;
       incomingFileModal.classList.remove("hidden");
     }
   });
 
-  btnCopiesDec.addEventListener("click", () => {
-    const val = Math.max(1, (Number(inpCopies.value) || 1) - 1);
-    inpCopies.value = String(val);
-  });
-  btnCopiesInc.addEventListener("click", () => {
-    const val = Math.min(99, (Number(inpCopies.value) || 1) + 1);
-    inpCopies.value = String(val);
-  });
+  // Per-image copies stepper synced with active queue item
+  const syncActiveCopies = (val: number) => {
+    const clamped = Math.max(1, Math.min(99, val || 1));
+    inpCopies.value = String(clamped);
+    const active = getActiveItem();
+    if (active) {
+      active.copies = clamped;
+      renderQueueStrip();
+      updatePrintButtonLabel();
+    }
+  };
+  btnCopiesDec.addEventListener("click", () => syncActiveCopies((Number(inpCopies.value) || 1) - 1));
+  btnCopiesInc.addEventListener("click", () => syncActiveCopies((Number(inpCopies.value) || 1) + 1));
+  inpCopies.addEventListener("change", () => syncActiveCopies(Number(inpCopies.value) || 1));
+
   selColorMode.addEventListener("change", refreshColorPreview);
 
   selPrinter.addEventListener("change", () => {
     if (selPrinter.value) {
-      loadPrinterCapabilities(selPrinter.value);
+      void loadPrinterCapabilities(selPrinter.value);
     }
   });
 
@@ -848,7 +1313,7 @@ function bindEvents() {
         printerName: selPrinter.value,
       });
       if (saved) {
-        showStatus("Preferencias nativas del driver guardadas para esta impresión.", "info");
+        showStatus(t("driverSaved"), "info");
       }
     } catch (err) {
       showStatus(String(err), "error");
@@ -901,12 +1366,7 @@ function bindEvents() {
         enabled: chkContextMenu.checked,
       });
       chkContextMenu.checked = state;
-      showStatus(
-        state
-          ? 'Agregado "Imprimir con TruePrint" al menú click derecho de Windows.'
-          : "Opción removida del menú click derecho.",
-        "success"
-      );
+      showStatus(state ? t("ctxEnabled") : t("ctxDisabled"), "success");
     } catch (err) {
       showStatus(String(err), "error");
     }
@@ -914,7 +1374,7 @@ function bindEvents() {
 
   window.addEventListener("resize", updatePaperLayoutPreview);
 
-  // Tauri v2 official native drag & drop API
+  // Tauri v2 official multi-file drag & drop API
   window.addEventListener("dragover", (e) => e.preventDefault());
   window.addEventListener("drop", (e) => e.preventDefault());
 
@@ -926,9 +1386,8 @@ function bindEvents() {
       dropZone.classList.remove("drag-over");
     } else if (payload.type === "drop") {
       dropZone.classList.remove("drag-over");
-      const first = payload.paths?.[0];
-      if (first) {
-        loadImagePath(first);
+      if (payload.paths && payload.paths.length > 0) {
+        void addImagesToQueue(payload.paths, false);
       }
     }
   });
@@ -939,6 +1398,7 @@ async function init() {
   bindEvents();
   applyLanguage(currentLang, false);
   gamutChip.classList.add("disabled");
+  populatePresetSelect(defaultPresetId ?? "");
 
   const [ctxStatus, initialFile] = await Promise.all([
     invoke<boolean>("get_context_menu_status").catch(() => false),
@@ -948,11 +1408,20 @@ async function init() {
 
   await loadPrinters();
 
-  if (initialFile) {
-    await loadImagePath(initialFile);
+  // Auto-apply default startup preset if user saved one
+  if (defaultPresetId) {
+    const defPreset = savedPresets.find((p) => p.id === defaultPresetId);
+    if (defPreset) {
+      selPreset.value = defPreset.id;
+      updatePresetActionButtons();
+      await applyPreset(defPreset, true);
+    }
   }
 
-  // Hide self-updater when running as a Microsoft Store MSIX build
+  if (initialFile) {
+    await addImagesToQueue([initialFile], false);
+  }
+
   if (await isMicrosoftStoreBuild()) {
     btnCheckUpdates.classList.add("hidden");
   } else {
